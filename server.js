@@ -652,6 +652,6 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Grand Vista Park Tycoon 3D running on http://localhost:${PORT} (persistentStorage=${IS_PERSISTENT_STORAGE})`);
+  console.log('Grand Vista Park Tycoon 3D running on port ' + PORT + ' (persistentStorage=' + IS_PERSISTENT_STORAGE + ')');
 });
 ```
