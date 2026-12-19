@@ -533,7 +533,7 @@ io.on('connection', (socket) => {
     io.to(visitor.socketId).emit('economy:updated', {
       playerId: visitor.playerId,
       money: visitor.parkData.money,
-      reason: `Paid ${price} to ride at ${owner.name}'s park`
+      reason: 'Paid ' + price + ' to ride at ' + owner.name + "'s park"
     });
     io.to(owner.socketId).emit('economy:updated', {
       playerId: owner.playerId,
