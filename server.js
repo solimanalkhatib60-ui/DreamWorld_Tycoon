@@ -252,7 +252,7 @@ io.on('connection', (socket) => {
     const parkSnapshot = sanitizeParkData(payload.parkData) ||
       (existing && existing.parkData) ||
       persistentParks[playerId] || {
-        parkName: `${cleanName}'s Park`,
+        parkName: cleanName + "'s Park",
         cityName: 'Sunburst City',
         money: 10000,
         isOpen: false,
