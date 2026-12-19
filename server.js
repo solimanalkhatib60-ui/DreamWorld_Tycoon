@@ -514,7 +514,7 @@ io.on('connection', (socket) => {
     const price = Math.max(0, Number(ride.priceOverride ?? (payload && payload.fallbackPrice) ?? 0));
     if (visitor.parkData.money < price) {
       if (typeof cb === 'function') {
-        cb({ ok: false, error: `Not enough money! Ticket costs ${price}, you have ${Math.floor(visitor.parkData.money)}.` });
+        cb({ ok: false, error: 'Not enough money! Ticket costs ' + price + ', you have ' + Math.floor(visitor.parkData.money) + '.' });
       }
       return;
     }
