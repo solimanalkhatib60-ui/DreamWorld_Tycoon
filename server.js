@@ -1,3 +1,4 @@
+```javascript
 'use strict';
 
 const express = require('express');
@@ -8,7 +9,11 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
-const SAVE_FILE = path.join(__dirname, 'saved_parks.json');
+const DISK_DIR = process.env.RENDER_DISK_PATH && fs.existsSync(process.env.RENDER_DISK_PATH)
+  ? process.env.RENDER_DISK_PATH
+  : __dirname;
+const SAVE_FILE = path.join(DISK_DIR, 'saved_parks.json');
+const IS_PERSISTENT_STORAGE = Boolean(process.env.RENDER_DISK_PATH && fs.existsSync(process.env.RENDER_DISK_PATH));
 
 const app = express();
 const server = http.createServer(app);
@@ -27,7 +32,7 @@ app.use(express.json({ limit: '5mb' }));
 const BLOCKED_FILES = new Set(['server.js', 'package.json', 'package-lock.json', 'render.yaml', 'saved_parks.json']);
 app.use((req, res, next) => {
   const base = path.basename(req.path || '');
-  if (BLOCKED_FILES.has(base)) {
+  if (BLOCKED_FILES.has(base) || base.startsWith('.')) {
     return res.status(403).send('Forbidden');
   }
   next();
@@ -38,24 +43,31 @@ app.use(express.static(__dirname, {
   maxAge: '1h'
 }));
 
-// Health endpoint for Render
+// In-memory active rooms, online players, and preserved edit permissions
+// Each room holds multiple players; each player owns their own separate park.
+const rooms = new Map();
+const players = new Map(); // ONLY currently connected/online players
+const persistentPermissions = new Map(); // ownerId -> Set<allowedPlayerId>
+
+// Health endpoint for Render (reports honestly whether persistent disk storage is mounted)
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     rooms: rooms.size,
     players: players.size,
+    persistentStorage: IS_PERSISTENT_STORAGE,
     uptime: Math.floor(process.uptime())
   });
 });
 
-// Persistent disk store (JSON) for rooms and individual player parks
+// JSON save store (NOTE: ephemeral on Render Free tier unless RENDER_DISK_PATH points to a mounted persistent disk)
 let persistentParks = {};
 function loadSavesFromDisk() {
   try {
     if (fs.existsSync(SAVE_FILE)) {
       const raw = fs.readFileSync(SAVE_FILE, 'utf8');
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         persistentParks = parsed;
       }
     }
@@ -80,7 +92,45 @@ function scheduleDiskSave() {
 
 loadSavesFromDisk();
 
-// REST API Save/Load endpoints for reliable tablet persistence
+const EXPANSION_HALVES = [20, 28, 36, 44, 52, 58];
+
+function sanitizeParkData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const items = Array.isArray(data.items) ? data.items.slice(0, 600) : [];
+  const rawExp = Number(data.expansionLevel);
+  const expLevel = Number.isFinite(rawExp)
+    ? Math.max(0, Math.min(EXPANSION_HALVES.length - 1, Math.floor(rawExp)))
+    : 0;
+  const parkHalf = EXPANSION_HALVES[expLevel];
+  const rawScore = Number(data.ratingScore);
+  const ratingScore = Number.isFinite(rawScore) ? Math.max(0, Math.round(rawScore)) : 0; // Unlimited non-negative reputation score!
+  const rawRating = Number(data.rating);
+  const rating = Number.isFinite(rawRating) ? Math.min(5, Math.max(0, rawRating)) : 0; // Separate 0–5 star rating
+
+  return {
+    parkName: typeof data.parkName === 'string' ? data.parkName.slice(0, 40) : 'Grand Vista Park',
+    cityName: typeof data.cityName === 'string' ? data.cityName.slice(0, 32) : 'Sunburst City',
+    money: Number.isFinite(Number(data.money)) ? Number(data.money) : 10000,
+    isOpen: Boolean(data.parkStatus === 'open' || data.isOpen),
+    parkStatus: (data.parkStatus === 'open' || data.isOpen) ? 'open' : 'closed',
+    entranceFee: Number.isFinite(Number(data.entranceFee)) ? Math.max(0, Number(data.entranceFee)) : 15,
+    day: Number.isFinite(Number(data.day)) ? Math.max(1, Number(data.day)) : 1,
+    rating,
+    ratingScore,
+    visitorCount: Number.isFinite(Number(data.visitorCount)) ? Math.max(0, Math.floor(Number(data.visitorCount))) : 0,
+    maxCapacity: Number.isFinite(Number(data.maxCapacity)) ? Math.max(1, Math.floor(Number(data.maxCapacity))) : 50,
+    isParkFull: Boolean(data.isParkFull),
+    simPaused: Boolean(data.simPaused),
+    visitorCyclePhase: typeof data.visitorCyclePhase === 'string' ? data.visitorCyclePhase.slice(0, 24) : 'paused_empty',
+    expansionLevel: expLevel,
+    parkHalf,
+    items,
+    employees: Array.isArray(data.employees) ? data.employees.slice(0, 120) : [],
+    updatedAt: Date.now()
+  };
+}
+
+// REST API Save/Load endpoints
 app.post('/api/save', (req, res) => {
   const { playerId, parkData } = req.body || {};
   if (!playerId || typeof playerId !== 'string' || !parkData || typeof parkData !== 'object') {
@@ -89,12 +139,21 @@ app.post('/api/save', (req, res) => {
   const safeId = playerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   if (!safeId) return res.status(400).json({ ok: false, error: 'Invalid playerId' });
 
-  persistentParks[safeId] = {
-    ...parkData,
-    updatedAt: Date.now()
-  };
+  const clean = sanitizeParkData(parkData);
+  if (!clean) return res.status(400).json({ ok: false, error: 'Invalid parkData' });
+
+  persistentParks[safeId] = clean;
+  const onlineOwner = players.get(safeId);
+  if (onlineOwner) {
+    onlineOwner.parkData = clean;
+    onlineOwner.parkName = clean.parkName;
+  }
   scheduleDiskSave();
-  return res.json({ ok: true, savedAt: persistentParks[safeId].updatedAt });
+  return res.json({
+    ok: true,
+    savedAt: clean.updatedAt,
+    persistentStorage: IS_PERSISTENT_STORAGE
+  });
 });
 
 app.get('/api/load/:playerId', (req, res) => {
@@ -102,13 +161,12 @@ app.get('/api/load/:playerId', (req, res) => {
   if (!safeId || !persistentParks[safeId]) {
     return res.status(404).json({ ok: false, error: 'No save found' });
   }
-  return res.json({ ok: true, parkData: persistentParks[safeId] });
+  return res.json({
+    ok: true,
+    parkData: persistentParks[safeId],
+    persistentStorage: IS_PERSISTENT_STORAGE
+  });
 });
-
-// In-memory rooms and players state
-// Each room holds multiple players; each player owns their own separate park.
-const rooms = new Map();
-const players = new Map();
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -117,6 +175,15 @@ function generateRoomCode() {
     code += chars[crypto.randomInt(0, chars.length)];
   }
   return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function getPlayerPermissions(ownerId) {
+  let perms = persistentPermissions.get(ownerId);
+  if (!perms) {
+    perms = new Set();
+    persistentPermissions.set(ownerId, perms);
+  }
+  return perms;
 }
 
 function getRoomSummary(room) {
@@ -141,54 +208,31 @@ function getRoomSummary(room) {
   };
 }
 
-function sanitizeParkData(data) {
-  if (!data || typeof data !== 'object') return null;
-  const items = Array.isArray(data.items) ? data.items.slice(0, 600) : [];
-  const expLevel = Number.isFinite(Number(data.expansionLevel)) ? Math.max(0, Math.min(4, Math.floor(Number(data.expansionLevel)))) : 0;
-  const parkHalf = 20 + expLevel * 8;
-  return {
-    parkName: typeof data.parkName === 'string' ? data.parkName.slice(0, 40) : 'Grand Vista Park',
-    cityName: typeof data.cityName === 'string' ? data.cityName.slice(0, 32) : 'Sunburst City',
-    money: Number.isFinite(Number(data.money)) ? Number(data.money) : 10000,
-    isOpen: Boolean(data.parkStatus === 'open' || data.isOpen),
-    parkStatus: (data.parkStatus === 'open' || data.isOpen) ? 'open' : 'closed',
-    entranceFee: Number.isFinite(Number(data.entranceFee)) ? Math.max(0, Number(data.entranceFee)) : 15,
-    day: Number.isFinite(Number(data.day)) ? Math.max(1, Number(data.day)) : 1,
-    rating: Number.isFinite(Number(data.rating)) ? Math.min(5, Math.max(0, Number(data.rating))) : 0,
-    ratingScore: Number.isFinite(Number(data.ratingScore)) ? Math.max(0, Math.min(100, Math.round(Number(data.ratingScore)))) : 0,
-    visitorCount: Number.isFinite(Number(data.visitorCount)) ? Math.max(0, Math.floor(Number(data.visitorCount))) : 0,
-    maxCapacity: Number.isFinite(Number(data.maxCapacity)) ? Math.max(1, Math.floor(Number(data.maxCapacity))) : 50,
-    isParkFull: Boolean(data.isParkFull),
-    simPaused: Boolean(data.simPaused),
-    visitorCyclePhase: typeof data.visitorCyclePhase === 'string' ? data.visitorCyclePhase.slice(0, 24) : 'paused_empty',
-    expansionLevel: expLevel,
-    parkHalf,
-    items,
-    employees: Array.isArray(data.employees) ? data.employees.slice(0, 120) : [],
-    updatedAt: Date.now()
-  };
-}
-
 io.on('connection', (socket) => {
   let currentPlayerId = null;
 
-  function leaveCurrentRoom() {
-    if (!currentPlayerId) return;
-    const p = players.get(currentPlayerId);
+  function leaveCurrentRoom(playerIdOverride) {
+    const pid = playerIdOverride || currentPlayerId;
+    if (!pid) return;
+    const p = players.get(pid);
     if (!p || !p.roomCode) return;
-    const room = rooms.get(p.roomCode);
+    const roomCode = p.roomCode;
+    const room = rooms.get(roomCode);
     if (room) {
       room.members.delete(p.playerId);
       socket.leave(room.code);
-      io.to(room.code).emit('room:playerLeft', {
-        playerId: p.playerId,
-        room: getRoomSummary(room)
-      });
       if (room.members.size === 0) {
         rooms.delete(room.code);
-      } else if (room.hostId === p.playerId) {
-        room.hostId = Array.from(room.members)[0];
-        io.to(room.code).emit('room:updated', { room: getRoomSummary(room) });
+      } else {
+        if (room.hostId === p.playerId) {
+          room.hostId = Array.from(room.members)[0];
+        }
+        const summary = getRoomSummary(room);
+        io.to(room.code).emit('room:playerLeft', {
+          playerId: p.playerId,
+          room: summary
+        });
+        io.to(room.code).emit('room:updated', { room: summary });
       }
     }
     p.roomCode = null;
@@ -204,34 +248,48 @@ io.on('connection', (socket) => {
       ? payload.name.trim().slice(0, 24)
       : 'Park Builder';
 
-    const parkSnapshot = sanitizeParkData(payload.parkData) || persistentParks[playerId] || {
-      parkName: `${cleanName}'s Park`,
-      money: 10000,
-      isOpen: false,
-      parkStatus: 'closed',
-      entranceFee: 15,
-      day: 1,
-      rating: 0,
-      ratingScore: 0,
-      expansionLevel: 0,
-      parkHalf: 20,
-      items: [],
-      employees: [],
-      updatedAt: Date.now()
-    };
-
     const existing = players.get(playerId);
+    const parkSnapshot = sanitizeParkData(payload.parkData) ||
+      (existing && existing.parkData) ||
+      persistentParks[playerId] || {
+        parkName: `${cleanName}'s Park`,
+        cityName: 'Sunburst City',
+        money: 10000,
+        isOpen: false,
+        parkStatus: 'closed',
+        entranceFee: 15,
+        day: 1,
+        rating: 0,
+        ratingScore: 0,
+        visitorCount: 0,
+        maxCapacity: 50,
+        isParkFull: false,
+        simPaused: true,
+        visitorCyclePhase: 'paused_empty',
+        expansionLevel: 0,
+        parkHalf: 20,
+        items: [],
+        employees: [],
+        updatedAt: Date.now()
+      };
+
+    // Preserve edit permissions across disconnects & reconnects
+    const editPermissions = getPlayerPermissions(playerId);
+    if (existing && existing.editPermissions) {
+      existing.editPermissions.forEach(id => editPermissions.add(id));
+    }
+
     const p = {
       playerId,
       socketId: socket.id,
       name: cleanName,
-      shirtColor: typeof payload.shirtColor === 'string' ? payload.shirtColor : '#2563eb',
+      shirtColor: typeof payload.shirtColor === 'string' ? payload.shirtColor.slice(0, 24) : '#2563eb',
       parkName: parkSnapshot.parkName,
       parkData: parkSnapshot,
       roomCode: existing ? existing.roomCode : null,
       visitingParkOwnerId: playerId,
       pos: { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null },
-      editPermissions: existing ? existing.editPermissions : new Set()
+      editPermissions
     };
     players.set(playerId, p);
     persistentParks[playerId] = parkSnapshot;
@@ -314,9 +372,9 @@ io.on('connection', (socket) => {
     p.pos = { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null };
 
     const isOwner = targetOwnerId === p.playerId;
-    const canEdit = isOwner || (owner.editPermissions && owner.editPermissions.has(p.playerId));
+    const ownerPerms = getPlayerPermissions(targetOwnerId);
+    const canEdit = isOwner || ownerPerms.has(p.playerId);
 
-    // Tell everyone in room about avatar switching parks
     io.to(p.roomCode).emit('player:parkChanged', {
       playerId: p.playerId,
       name: p.name,
@@ -340,14 +398,16 @@ io.on('connection', (socket) => {
   socket.on('park:setPermission', (payload) => {
     const p = players.get(currentPlayerId);
     if (!p) return;
-    const targetId = String((payload && payload.targetPlayerId) || '');
+    const targetId = String((payload && payload.targetPlayerId) || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     const allow = Boolean(payload && payload.allow);
     if (!targetId || targetId === p.playerId) return;
+    const perms = getPlayerPermissions(p.playerId);
     if (allow) {
-      p.editPermissions.add(targetId);
+      perms.add(targetId);
     } else {
-      p.editPermissions.delete(targetId);
+      perms.delete(targetId);
     }
+    p.editPermissions = perms;
     const target = players.get(targetId);
     if (target) {
       io.to(target.socketId).emit('park:permissionUpdated', {
@@ -370,9 +430,10 @@ io.on('connection', (socket) => {
     if (!owner) return;
 
     const isOwner = ownerId === p.playerId;
-    const hasPermission = owner.editPermissions && owner.editPermissions.has(p.playerId);
+    const ownerPerms = getPlayerPermissions(ownerId);
+    const hasPermission = ownerPerms.has(p.playerId);
     if (!isOwner && !hasPermission) {
-      socket.emit('park:error', { error: 'Permission denied: you cannot edit another player\'s park.' });
+      socket.emit('park:error', { error: "Permission denied: you cannot edit another player's park." });
       return;
     }
 
@@ -394,14 +455,14 @@ io.on('connection', (socket) => {
   // Live player position / animation / ride state sync
   socket.on('player:move', (payload) => {
     const p = players.get(currentPlayerId);
-    if (!p || !p.roomCode || !payload) return;
+    if (!p || !p.roomCode || !payload || typeof payload !== 'object') return;
     p.pos = {
-      x: Number(payload.x) || 0,
-      y: Number(payload.y) || 0,
-      z: Number(payload.z) || 0,
-      rotY: Number(payload.rotY) || 0,
-      speed: Number(payload.speed) || 0,
-      ridingId: payload.ridingId || null
+      x: Number.isFinite(Number(payload.x)) ? Number(payload.x) : 0,
+      y: Number.isFinite(Number(payload.y)) ? Number(payload.y) : 0,
+      z: Number.isFinite(Number(payload.z)) ? Number(payload.z) : 0,
+      rotY: Number.isFinite(Number(payload.rotY)) ? Number(payload.rotY) : 0,
+      speed: Number.isFinite(Number(payload.speed)) ? Number(payload.speed) : 0,
+      ridingId: payload.ridingId ? String(payload.ridingId).slice(0, 64) : null
     };
     socket.to(p.roomCode).emit('player:moved', {
       playerId: p.playerId,
@@ -450,7 +511,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const price = Math.max(0, Number(ride.priceOverride ?? payload.fallbackPrice ?? 0));
+    const price = Math.max(0, Number(ride.priceOverride ?? (payload && payload.fallbackPrice) ?? 0));
     if (visitor.parkData.money < price) {
       if (typeof cb === 'function') {
         cb({ ok: false, error: `Not enough money! Ticket costs ${price}, you have ${Math.floor(visitor.parkData.money)}.` });
@@ -494,7 +555,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // List online players across the server for Friends / Direct Visit
+  // List currently online players across the server for Friends / Direct Visit
   socket.on('friends:online', (cb) => {
     const list = [];
     players.forEach(p => {
@@ -538,7 +599,8 @@ io.on('connection', (socket) => {
     }
     p.visitingParkOwnerId = targetOwnerId;
     const isOwner = targetOwnerId === p.playerId;
-    const canEdit = isOwner || (owner.editPermissions && owner.editPermissions.has(p.playerId));
+    const ownerPerms = getPlayerPermissions(targetOwnerId);
+    const canEdit = isOwner || ownerPerms.has(p.playerId);
     if (typeof cb === 'function') {
       cb({
         ok: true,
@@ -565,19 +627,31 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    // Pause only this disconnected player's own empty park; never affect other players' parks
-    for (const room of Object.values(rooms)) {
-      const p = room.players && room.players[socket.id];
-      if (p && p.parkData && (p.parkData.visitorCount || 0) === 0) {
+    if (!currentPlayerId) return;
+    const p = players.get(currentPlayerId);
+    // Ignore stale disconnect if player already reconnected on a newer socket
+    if (!p || p.socketId !== socket.id) return;
+
+    // 1. Preserve this player's park data & pause only their own empty park (never affect others!)
+    if (p.parkData) {
+      if ((p.parkData.visitorCount || 0) === 0) {
         p.parkData.simPaused = true;
         p.parkData.visitorCyclePhase = 'paused_empty';
-        if (p.playerId) persistentParks[p.playerId] = p.parkData;
       }
+      p.parkData.updatedAt = Date.now();
+      persistentParks[p.playerId] = p.parkData;
+      scheduleDiskSave();
     }
-    leaveCurrentRoom();
+
+    // 2. Cleanly remove from room membership & promote next host if needed
+    leaveCurrentRoom(p.playerId);
+
+    // 3. Remove disconnected player from online players list so stale entries never linger
+    players.delete(p.playerId);
   });
 });
 
 server.listen(PORT, () => {
-  console.log(`Grand Vista Park Tycoon 3D running on http://localhost:${PORT}`);
+  console.log(`Grand Vista Park Tycoon 3D running on http://localhost:${PORT} (persistentStorage=${IS_PERSISTENT_STORAGE})`);
 });
+```
