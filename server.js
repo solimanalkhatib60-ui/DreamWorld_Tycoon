@@ -538,7 +538,7 @@ io.on('connection', (socket) => {
     io.to(owner.socketId).emit('economy:updated', {
       playerId: owner.playerId,
       money: owner.parkData.money,
-      reason: `${visitor.name} paid ${price} to ride your attraction!`,
+      reason: visitor.name + ' paid ' + price + ' to ride your attraction!',
       rideUid,
       revenue: ride.revenue,
       totalGuests: ride.totalGuests
