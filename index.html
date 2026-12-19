@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Grand Vista Park Tycoon 3D</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- TOP HUD -->
+  <div id="hud-top">
+    <div class="hud-group">
+      <div class="stat-pill money" id="hud-money">💰 10,000</div>
+      <div class="stat-pill" id="hud-visitors">👥 0</div>
+      <div class="stat-pill" id="hud-rating">⭐ 0.0</div>
+      <div class="stat-pill" id="hud-time">☀️ Day 1</div>
+    </div>
+
+    <div class="hud-group">
+      <button class="hud-btn closed" id="btn-park-toggle">CLOSED</button>
+      <button class="hud-btn" id="btn-manage">📊 Manage</button>
+      <button class="hud-btn" id="btn-staff">👷 Staff</button>
+      <button class="hud-btn primary" id="btn-multi">🌐 Online</button>
+      <button class="hud-btn" id="btn-save">💾 Save</button>
+      <button class="hud-btn" id="btn-settings">⚙️</button>
+    </div>
+  </div>
+
+  <!-- VISITING FRIEND BANNER -->
+  <div id="visiting-banner">
+    <span id="visiting-text">Visiting Friend's Park</span>
+    <button class="mini-btn" id="btn-return-home">Return to My Park</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- TOUCH JOYSTICK -->
+  <div id="joystick-zone">
+    <div id="joystick-base">
+      <div id="joystick-knob"></div>
+    </div>
+  </div>
+  <div class="joystick-hint">Move (Camera-Relative)</div>
+
+  <!-- CAMERA TOOLBAR -->
+  <div id="camera-bar">
+    <button class="cam-btn active" id="cam-follow" title="Follow Player">🧍</button>
+    <button class="cam-btn" id="cam-top" title="Top-Down View">🗺️</button>
+    <button class="cam-btn" id="cam-reset" title="Reset Camera">🎯</button>
+    <button class="cam-btn" id="cam-zoom-in" title="Zoom In">＋</button>
+    <button class="cam-btn" id="cam-zoom-out" title="Zoom Out">－</button>
+  </div>
+
+    <button id="btn-exit-ride" class="act-btn cancel" style="display:none;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:45;padding:14px 26px;font-size:16px;box-shadow:0 10px 26px rgba(0,0,0,0.45);">🚪 EXIT RIDE</button>
+  <button id="btn-drive-toggle" class="act-btn" style="position:fixed;right:14px;bottom:82px;z-index:46;padding:13px 18px;background:#0f766e;color:#fff;border-radius:14px;font-weight:800;">🚗 DRIVE</button>
+
+  <!-- LARGE BUILD BUTTON -->
+  <button id="build-fab">🏗️ BUILD</button>
+
+  <!-- PLACEMENT CONTROLS -->
+  <div id="placement-bar">
+    <span id="placement-info">Preview</span>
+    <button class="act-btn rotate" id="btn-rot-left">↺</button>
+    <button class="act-btn rotate" id="btn-rot-right">↻</button>
+    <button class="act-btn place" id="btn-place">PLACE</button>
+    <button class="act-btn cancel" id="btn-cancel-place">CANCEL</button>
+  </div>
+
+  <!-- SELECTED BUILDING INSPECTOR -->
+  <div id="inspector">
+    <div class="ins-row">
+      <strong id="ins-title" style="font-size:16px;">Building</strong>
+      <button class="mini-btn" id="ins-close">✕</button>
+    </div>
+    <div class="ins-stats" id="ins-stats"></div>
+    <div class="ins-actions" id="ins-actions"></div>
+  </div>
+
+  <!-- 20-CATEGORY BUILD DRAWER -->
+  <div id="build-drawer">
+    <div class="drawer-header">
+      <h2>🏗️ Construction Menu <span id="drawer-budget" style="color:#4ade80;font-size:15px;">10,000</span></h2>
+      <button class="mini-btn red" id="btn-close-build">Close ✕</button>
+    </div>
+    <div id="cat-tabs"></div>
+    <div id="item-grid"></div>
+  </div>
+
+  <!-- MANAGEMENT & ECONOMY MODAL -->
+  <div class="modal-backdrop" id="modal-manage">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📊 Park Management & Economy</h2>
+        <button class="mini-btn" data-close="modal-manage">✕</button>
+      </div>
+      <div class="grid-2" id="manage-stats"></div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="ins-row">
+          <div>
+            <div class="label">Park Entrance Ticket Price</div>
+            <div style="font-size:18px;font-weight:800;" id="manage-fee-val">15</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="mini-btn" id="fee-minus">-5</button>
+            <button class="mini-btn" id="fee-plus">+5</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="ins-row">
+          <div>
+            <div class="label">Park Land Size & Expansion</div>
+            <div style="font-size:17px;font-weight:800;" id="manage-land-size">40m × 40m (Lv.0)</div>
+            <div style="font-size:12px;color:#94a3b8;" id="manage-land-next">Next: 56m × 56m</div>
+          </div>
+          <button class="mini-btn green" id="btn-land-expand">Expand Land (3,500)</button>
+        </div>
+      </div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label" style="margin-bottom:6px;">Daily Profit & Loss Report</div>
+        <div id="pnl-report" style="font-size:14px;line-height:1.7;"></div>
+      </div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label" style="margin-bottom:6px;">Park Name</div>
+        <div style="display:flex;gap:8px;">
+          <input class="input-field" id="input-park-name" maxlength="40" style="margin-top:0;" />
+          <button class="mini-btn blue" id="btn-save-park-name">Rename</button>
+        </div>
+      </div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label" style="margin-bottom:6px;">Start Over</div>
+        <button class="mini-btn red" id="btn-reset-park">Reset to Empty Park (10,000)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STAFF MODAL -->
+  <div class="modal-backdrop" id="modal-staff">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>👷 Employees & Staffing</h2>
+        <button class="mini-btn" data-close="modal-staff">✕</button>
+      </div>
+      <div id="staff-list"></div>
+    </div>
+  </div>
+
+  <!-- MULTIPLAYER ONLINE MODAL -->
+  <div class="modal-backdrop" id="modal-multi">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>🌐 Online Multiplayer</h2>
+        <button class="mini-btn" data-close="modal-multi">✕</button>
+      </div>
+      <div class="panel-box" id="mp-status-box">
+        Status: <strong id="mp-conn-status">Connecting...</strong>
+      </div>
+
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label">Your Display Name</div>
+        <input class="input-field" id="mp-player-name" maxlength="20" placeholder="Enter your name" />
+      </div>
+
+      <div id="mp-lobby-controls" style="margin-top:12px; display:grid; gap:10px;">
+        <button class="act-btn place" id="btn-mp-create">➕ Create Private Room</button>
+        <div class="panel-box">
+          <div class="label">Join Friend's Room Code</div>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <input class="input-field" id="mp-room-input" maxlength="6" placeholder="ABC123" style="margin-top:0;text-transform:uppercase;" />
+            <button class="mini-btn blue" id="btn-mp-join">JOIN</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="ins-row">
+          <div class="label">Friends & Online Players</div>
+          <button class="mini-btn" id="btn-mp-refresh-friends">Refresh</button>
+        </div>
+        <div id="mp-friends-list" style="margin-top:6px;font-size:13px;color:#cbd5e1;">Tap Refresh to see online players.</div>
+      </div>
+
+      <div id="mp-room-panel" style="display:none; margin-top:12px;">
+        <div class="panel-box">
+          <div class="ins-row">
+            <div>
+              <div class="label">Room Code (Share with friends)</div>
+              <div style="font-size:24px;font-weight:900;letter-spacing:3px;color:#fde047;" id="mp-room-code">------</div>
+            </div>
+            <button class="mini-btn red" id="btn-mp-leave">Leave Room</button>
+          </div>
+        </div>
+
+        <div class="panel-box" style="margin-top:10px;">
+          <div class="label" style="margin-bottom:6px;">Friends in This World (each player owns a separate park)</div>
+          <div id="mp-members-list"></div>
+        </div>
+
+        <div class="panel-box" style="margin-top:10px;">
+          <div class="label" style="margin-bottom:6px;">Room Chat</div>
+          <div id="chat-log"></div>
+          <div style="display:flex;gap:8px;">
+            <input class="input-field" id="mp-chat-input" maxlength="140" placeholder="Say hello..." style="margin-top:0;" />
+            <button class="mini-btn blue" id="btn-mp-send-chat">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop" id="modal-settings">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>⚙️ Tablet Controls & Settings</h2>
+        <button class="mini-btn" data-close="modal-settings">✕</button>
+      </div>
+      <div class="panel-box" style="margin-bottom:10px;">
+        <div class="label">City Name (Shown on City Welcome Sign)</div>
+        <div style="display:flex;gap:8px;margin-top:6px;">
+          <input class="input-field" id="input-city-name" maxlength="32" placeholder="Sunburst City" style="margin-top:0;" />
+          <button class="mini-btn blue" id="btn-save-city-name">Save</button>
+        </div>
+      </div>
+      <div class="panel-box" style="margin-bottom:10px;">
+        <div class="label">Amusement Park Name (Shown on Main Gate)</div>
+        <div style="display:flex;gap:8px;margin-top:6px;">
+          <input class="input-field" id="input-park-name-settings" maxlength="40" placeholder="Grand Vista Park" style="margin-top:0;" />
+          <button class="mini-btn blue" id="btn-save-park-name-settings">Save</button>
+        </div>
+      </div>
+      <div class="panel-box">
+        <div class="label">Camera Rotate Sensitivity: <strong id="lbl-cam-sens">1.0x</strong></div>
+        <input type="range" id="range-cam-sens" min="0.4" max="2.2" step="0.1" value="1.0" style="width:100%;margin-top:8px;" />
+      </div>
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">Joystick Move Sensitivity: <strong id="lbl-joy-sens">1.0x</strong></div>
+        <input type="range" id="range-joy-sens" min="0.5" max="1.6" step="0.1" value="1.0" style="width:100%;margin-top:8px;" />
+      </div>
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">Walking Camera View (Rides always use First-Person!)</div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="mini-btn blue" id="btn-walk-3p">🧍 Third-Person</button>
+          <button class="mini-btn" id="btn-walk-1p">👁️ First-Person</button>
+        </div>
+      </div>
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">Day / Night Lighting Mode</div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="mini-btn blue" id="btn-time-auto">Auto Cycle</button>
+          <button class="mini-btn" id="btn-time-day">Day</button>
+          <button class="mini-btn" id="btn-time-night">Night</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIBRARIES & GAME MODULES (Multi-CDN Three.js Fallback + Safe Boot) -->
+  <script>
+    window.addEventListener('error', function (e) {
+      var t = document.getElementById('toast');
+      if (t && e && e.message && e.message.indexOf('socket.io') === -1) {
+        t.textContent = 'Game Error: ' + e.message;
+        t.classList.add('show');
+      }
+    });
+    function loadScript(src, onOk, onErr) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = onOk || function () {};
+      s.onerror = onErr || function () {};
+      document.body.appendChild(s);
+    }
+    function bootGameModules() {
+      // Load Socket.IO first. The game engine calls io() during startup,
+      // so loading this script in parallel can create a false offline state.
+      loadScript('/socket.io/socket.io.js', function () {
+        loadScript('textures.js', function () {
+          loadScript('catalog.js', function () {
+            loadScript('models.js', function () {
+              loadScript('engine.js');
+            });
+          });
+        });
+      }, function () {
+        // Keep the single-player game available if the multiplayer endpoint
+        // is unavailable; the Online panel will show the connection problem.
+        loadScript('textures.js', function () {
+          loadScript('catalog.js', function () {
+            loadScript('models.js', function () {
+              loadScript('engine.js');
+            });
+          });
+        });
+      });
+    }
+    // Load Three.js r128 with automatic CDN fallback so the 3D world always boots
+    var threeCdns = [
+      'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+      'https://unpkg.com/three@0.128.0/build/three.min.js',
+      'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+    ];
+    function tryLoadThree(idx) {
+      if (window.THREE) return bootGameModules();
+      if (idx >= threeCdns.length) {
+        var t = document.getElementById('toast');
+        if (t) {
+          t.textContent = 'Could not load Three.js 3D engine from CDN. Check internet connection.';
+          t.classList.add('show');
+        }
+        return;
+      }
+      loadScript(threeCdns[idx], function () {
+        if (window.THREE) bootGameModules();
+        else tryLoadThree(idx + 1);
+      }, function () {
+        tryLoadThree(idx + 1);
+      });
+    }
+    tryLoadThree(0);
+  </script>
+</body>
+</html>
