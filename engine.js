@@ -618,21 +618,48 @@
     });
 
     // Outer lush forest planted FIRMLY into ground (y = -0.04 so trunk never floats!)
+    const forestCoords = [];
     for (let i = 0; i < 72; i++) {
       const ang = (i / 72) * Math.PI * 2;
       const dist = 104 + (i % 4) * 10;
       const tx = Math.cos(ang) * dist;
       const tz = Math.sin(ang) * dist;
-      // Keep park plot, avenue, lake & hills clear of overlapping trees
       if (Math.abs(tx) < 92 && Math.abs(tz) < 92) continue;
       if (tz > CITY_AVENUE_Z - 14 && tz < CITY_AVENUE_Z + 14) continue;
       if (Math.abs(tx) < 14 && tz > 65 && tz < 120) continue;
       if (Math.hypot(tx - 132, tz + 30) < 38) continue;
       if (hillSpots.some(([hx, hz, hr]) => Math.hypot(tx - hx, tz - hz) < hr * 1.15)) continue;
-      const tree = Mod.buildModel(i % 3 === 0 ? 'tree_palm' : 'tree_oak');
-      tree.position.set(tx, -0.04, tz);
-      tree.scale.setScalar(1.0 + (i % 3) * 0.25);
-      scene.add(tree);
+      forestCoords.push({ x: tx, z: tz, s: 1.0 + (i % 3) * 0.25, palm: i % 3 === 0 });
+    }
+    if (forestCoords.length > 0 && typeof THREE.InstancedMesh === 'function') {
+      const dummy = new THREE.Object3D();
+      const trunkGeo = new THREE.CylinderGeometry(0.26, 0.38, 3.6, 7);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const crownGeo = new THREE.SphereGeometry(2.05, 8, 6);
+      const crownMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.88 });
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, forestCoords.length);
+      const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, forestCoords.length);
+      forestCoords.forEach((ft, idx) => {
+        dummy.position.set(ft.x, 1.7 * ft.s - 0.04, ft.z);
+        dummy.scale.set(ft.s, ft.s * (ft.palm ? 1.3 : 1.0), ft.s);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(ft.x, (ft.palm ? 4.4 : 3.9) * ft.s, ft.z);
+        dummy.scale.set(ft.s * (ft.palm ? 1.25 : 1.05), ft.s * (ft.palm ? 0.45 : 1.0), ft.s * (ft.palm ? 1.25 : 1.05));
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(idx, dummy.matrix);
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      scene.add(trunkInst);
+      scene.add(crownInst);
+    } else {
+      forestCoords.forEach(ft => {
+        const tree = Mod.buildModel(ft.palm ? 'tree_palm' : 'tree_oak');
+        tree.position.set(ft.x, -0.04, ft.z);
+        tree.scale.setScalar(ft.s);
+        scene.add(tree);
+      });
     }
 
     // Fluffy 3D clouds floating high above the horizon
@@ -861,52 +888,86 @@
     camera.lookAt(camState.target);
   }
 
-  // ---------- JOYSTICK INPUT (CAMERA-RELATIVE, ZERO REVERSAL) ----------
+  // ---------- JOYSTICK INPUT (CAMERA-RELATIVE, MULTITOUCH-SAFE, DYNAMIC SIZE) ----------
   const joy = { active: false, id: null, dx: 0, dy: 0 };
   const joyZone = document.getElementById('joystick-zone');
   const joyKnob = document.getElementById('joystick-knob');
-  const maxJoyR = 48;
+  let customizingControls = false;
 
   function resetJoy() {
     joy.active = false;
     joy.id = null;
     joy.dx = 0;
     joy.dy = 0;
-    joyKnob.style.transform = 'translate(0px, 0px)';
+    if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
   }
 
   function updateJoyFromClient(clientX, clientY) {
+    if (!joyZone || !joyKnob) return;
     const rect = joyZone.getBoundingClientRect();
+    const maxR = Math.max(24, rect.width * 0.34);
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     let dx = clientX - cx;
     let dy = clientY - cy;
     const len = Math.hypot(dx, dy);
-    if (len > maxJoyR) {
-      dx = (dx / len) * maxJoyR;
-      dy = (dy / len) * maxJoyR;
+    if (len > maxR) {
+      dx = (dx / len) * maxR;
+      dy = (dy / len) * maxR;
     }
-    joy.dx = dx / maxJoyR; // -1 left .. +1 right
-    joy.dy = dy / maxJoyR; // -1 forward (up) .. +1 backward (down)
+    joy.dx = dx / maxR; // -1 left .. +1 right
+    joy.dy = dy / maxR; // -1 forward (up) .. +1 backward (down)
     joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
   }
 
-  joyZone.addEventListener('pointerdown', e => {
-    e.stopPropagation();
-    joy.active = true;
-    joy.id = e.pointerId;
-    joyZone.setPointerCapture(e.pointerId);
-    updateJoyFromClient(e.clientX, e.clientY);
+  if (joyZone) {
+    joyZone.addEventListener('pointerdown', e => {
+      if (customizingControls) return;
+      e.stopPropagation();
+      joy.active = true;
+      joy.id = e.pointerId;
+      try { joyZone.setPointerCapture(e.pointerId); } catch (_e) {}
+      updateJoyFromClient(e.clientX, e.clientY);
+    });
+    joyZone.addEventListener('pointermove', e => {
+      if (customizingControls || !joy.active || e.pointerId !== joy.id) return;
+      e.stopPropagation();
+      updateJoyFromClient(e.clientX, e.clientY);
+    });
+    joyZone.addEventListener('pointerup', e => {
+      if (e.pointerId === joy.id) resetJoy();
+    });
+    joyZone.addEventListener('pointercancel', resetJoy);
+    // Touch fallback for older Android WebViews / tablets
+    joyZone.addEventListener('touchstart', e => {
+      if (customizingControls || !e.changedTouches || !e.changedTouches.length) return;
+      const t = e.changedTouches[0];
+      joy.active = true;
+      joy.id = 'touch_' + t.identifier;
+      updateJoyFromClient(t.clientX, t.clientY);
+    }, { passive: true });
+    joyZone.addEventListener('touchmove', e => {
+      if (customizingControls || !joy.active || !e.changedTouches) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if ('touch_' + t.identifier === joy.id) {
+          e.preventDefault();
+          updateJoyFromClient(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+    joyZone.addEventListener('touchend', () => { resetJoy(); }, { passive: true });
+    joyZone.addEventListener('touchcancel', () => { resetJoy(); }, { passive: true });
+  }
+  window.addEventListener('pointerup', e => {
+    if (joy.active && e.pointerId === joy.id) resetJoy();
   });
-  joyZone.addEventListener('pointermove', e => {
-    if (!joy.active || e.pointerId !== joy.id) return;
-    e.stopPropagation();
-    updateJoyFromClient(e.clientX, e.clientY);
-  });
-  joyZone.addEventListener('pointerup', e => {
-    if (e.pointerId === joy.id) resetJoy();
-  });
-  joyZone.addEventListener('pointercancel', resetJoy);
+  window.addEventListener('pointercancel', resetJoy);
+
+  // Tap toast to dismiss immediately
+  const toastEl = document.getElementById('toast');
+  if (toastEl) toastEl.addEventListener('click', () => toastEl.classList.remove('show'));
 
   // ---------- BUILDING MESHES & PLACEMENT SYSTEM ----------
   const itemMeshes = new Map(); // uid -> THREE.Group
@@ -1093,6 +1154,7 @@
       spawnItemMesh(newItem);
       syncQueueLayout(newItem);
       showToast(`Built ${itemDef.name}! (-${itemDef.price.toLocaleString()})`);
+      if (typeof ParkAudio !== 'undefined') ParkAudio.sfx('build');
     }
 
     cancelPreview();
@@ -2268,7 +2330,14 @@
         }
         v.mesh.position.set(v.x, 0, v.z);
         v.mesh.rotation.y = Math.atan2(mx, mz);
-        Mod.animateHuman(v.mesh, v.speed, dt, false);
+        const camDistSq = (v.x - camera.position.x) * (v.x - camera.position.x) + (v.z - camera.position.z) * (v.z - camera.position.z);
+        if (v.emojiSprite) v.emojiSprite.visible = camDistSq < 2304; // hide distant emojis beyond 48m
+        if (camDistSq < 900) {
+          Mod.animateHuman(v.mesh, v.speed, dt, false);
+        } else if (camDistSq < 2704) {
+          v._lodTick = (v._lodTick || 0) + 1;
+          if (v._lodTick % 2 === 0) Mod.animateHuman(v.mesh, v.speed, dt * 2, false);
+        }
         // Stuck detector for wandering visitors so nobody freezes against a building
         if (v.state === 'wandering') {
           const moved = Math.hypot(v.x - (v._lastX ?? v.x), v.z - (v._lastZ ?? v.z));
@@ -4029,6 +4098,7 @@
       const tasks = buildPreloadTasks();
       const total = Math.max(1, tasks.length);
 
+      // Continue real progress cleanly from 50% (scripts loaded) -> 100% (essential assets ready)
       for (let i = 0; i < tasks.length; i++) {
         const t = tasks[i];
         if (statusEl) statusEl.textContent = t.stage;
@@ -4038,7 +4108,7 @@
         } catch (err) {
           if (detailEl) detailEl.textContent = `Skipped non-critical step: ${t.detail}`;
         }
-        const pct = Math.min(100, Math.round(((i + 1) / total) * 100));
+        const pct = Math.min(100, Math.round(50 + ((i + 1) / total) * 50));
         if (pctEl) pctEl.textContent = `${pct}%`;
         if (fillEl) fillEl.style.width = `${pct}%`;
         await yieldFrame();
@@ -4047,9 +4117,15 @@
       preloadComplete = true;
       if (statusEl) statusEl.textContent = 'Ready!';
       if (detailEl) detailEl.textContent = `Loaded ${tasks.length} essential park resources.`;
-      if (contBtn) {
-        contBtn.style.display = 'block';
-        contBtn.disabled = false;
+      const loadBoxDone = document.getElementById('pregame-loading-box');
+      const startBoxDone = document.getElementById('pregame-start-actions');
+      const playBtnDone = document.getElementById('btn-pregame-play');
+      const subEl = document.getElementById('pregame-subtitle');
+      if (loadBoxDone) loadBoxDone.style.display = 'none';
+      if (subEl) subEl.textContent = 'All essential park resources are ready. Tap PLAY to enter!';
+      if (startBoxDone) startBoxDone.style.display = 'block';
+      if (playBtnDone) {
+        playBtnDone.disabled = false;
       }
       return true;
     })();
@@ -4095,29 +4171,351 @@
   const startBox = document.getElementById('pregame-start-actions');
   const loadBox = document.getElementById('pregame-loading-box');
 
+  function enterGameplayNow() {
+    if (!preloadComplete || gameStarted) return;
+    gameStarted = true;
+    if (overlayEl) {
+      overlayEl.classList.remove('show');
+      overlayEl.style.display = 'none';
+    }
+    if (typeof ParkAudio !== 'undefined') ParkAudio.unlock();
+    lastT = performance.now();
+    requestAnimationFrame(wrappedLoop);
+    scheduleBackgroundAssetWarmup();
+  }
+
   if (playBtn) {
-    playBtn.addEventListener('click', () => {
-      if (preloadPromise) return;
-      if (startBox) startBox.style.display = 'none';
-      if (loadBox) loadBox.style.display = 'block';
-      runProgressivePreload();
-    });
+    playBtn.addEventListener('click', enterGameplayNow);
   }
-
   if (contBtn) {
-    contBtn.addEventListener('click', () => {
-      if (!preloadComplete || gameStarted) return;
-      gameStarted = true;
-      if (overlayEl) overlayEl.classList.remove('show');
-      lastT = performance.now();
-      requestAnimationFrame(wrappedLoop);
-      scheduleBackgroundAssetWarmup();
-    });
+    contBtn.addEventListener('click', enterGameplayNow);
   }
 
-  // Initial scenic frame behind the PLAY screen (no gameplay or billing starts until CONTINUE!)
-  updateHUD();
-  updateCamera(1);
-  renderer.render(scene, camera);
+  // ---------- WEB AUDIO ENGINE (UNLOCKS ON FIRST USER GESTURE) ----------
+  const audioPrefs = Object.assign({ muted: false, master: 0.8, music: 0.4, sfx: 0.8 }, (() => {
+    try { return JSON.parse(safeGet('gv_audio_prefs') || '{}') || {}; } catch (_e) { return {}; }
+  })());
+  const ParkAudio = (() => {
+    let ctx = null;
+    let musicTimer = null;
+    let noteIdx = 0;
+    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66];
+
+    function save() { safeSet('gv_audio_prefs', JSON.stringify(audioPrefs)); }
+    function ensureCtx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) {
+        try { ctx = new AC(); } catch (_e) { return null; }
+      }
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+    function playTone(freq, dur, type, volScale) {
+      if (audioPrefs.muted || audioPrefs.master <= 0 || volScale <= 0) return;
+      const c = ensureCtx();
+      if (!c) return;
+      try {
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.value = freq;
+        const g = Math.max(0.0001, Math.min(0.25, volScale * audioPrefs.master * 0.16));
+        gain.gain.setValueAtTime(g, c.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start();
+        osc.stop(c.currentTime + dur + 0.02);
+      } catch (_e) {}
+    }
+    function startMusic() {
+      if (musicTimer) return;
+      musicTimer = setInterval(() => {
+        if (audioPrefs.muted || audioPrefs.music <= 0 || !gameStarted) return;
+        const f = scale[noteIdx++ % scale.length];
+        playTone(f, 0.38, 'triangle', audioPrefs.music * 0.42);
+      }, 650);
+    }
+    function unlock() {
+      ensureCtx();
+      startMusic();
+    }
+    function sfx(kind) {
+      if (audioPrefs.muted || audioPrefs.sfx <= 0) return;
+      if (kind === 'build') { playTone(523.25, 0.12, 'triangle', audioPrefs.sfx); setTimeout(() => playTone(659.25, 0.18, 'triangle', audioPrefs.sfx), 80); }
+      else if (kind === 'coin') { playTone(880, 0.09, 'sine', audioPrefs.sfx); setTimeout(() => playTone(1174.66, 0.16, 'sine', audioPrefs.sfx), 70); }
+      else if (kind === 'error') { playTone(185, 0.18, 'sawtooth', audioPrefs.sfx * 0.65); }
+      else if (kind === 'ui') { playTone(440, 0.07, 'sine', audioPrefs.sfx * 0.6); }
+      else { playTone(587.33, 0.08, 'sine', audioPrefs.sfx * 0.5); }
+    }
+    function syncUI() {
+      const btn = document.getElementById('btn-audio-toggle');
+      const lbl = document.getElementById('lbl-audio-state');
+      if (btn) btn.textContent = audioPrefs.muted ? '🔇' : '🔊';
+      if (lbl) lbl.textContent = audioPrefs.muted ? 'Muted' : 'Audio On';
+      const lm = document.getElementById('lbl-vol-master'); if (lm) lm.textContent = Math.round(audioPrefs.master * 100) + '%';
+      const lmu = document.getElementById('lbl-vol-music'); if (lmu) lmu.textContent = Math.round(audioPrefs.music * 100) + '%';
+      const ls = document.getElementById('lbl-vol-sfx'); if (ls) ls.textContent = Math.round(audioPrefs.sfx * 100) + '%';
+      const rm = document.getElementById('range-vol-master'); if (rm) rm.value = Math.round(audioPrefs.master * 100);
+      const rmu = document.getElementById('range-vol-music'); if (rmu) rmu.value = Math.round(audioPrefs.music * 100);
+      const rs = document.getElementById('range-vol-sfx'); if (rs) rs.value = Math.round(audioPrefs.sfx * 100);
+    }
+    return { unlock, sfx, syncUI, save, startMusic };
+  })();
+  window.ParkAudio = ParkAudio;
+  ['pointerdown', 'touchstart', 'keydown'].forEach(ev => window.addEventListener(ev, () => ParkAudio.unlock(), { once: true, passive: true }));
+  ParkAudio.syncUI();
+
+  // Wire audio buttons & sliders
+  const audioToggleBtn = document.getElementById('btn-audio-toggle');
+  const audioMuteSettingsBtn = document.getElementById('btn-audio-mute-settings');
+  function toggleMute() {
+    audioPrefs.muted = !audioPrefs.muted;
+    ParkAudio.save();
+    ParkAudio.syncUI();
+    if (!audioPrefs.muted) ParkAudio.sfx('ui');
+  }
+  if (audioToggleBtn) audioToggleBtn.addEventListener('click', toggleMute);
+  if (audioMuteSettingsBtn) audioMuteSettingsBtn.addEventListener('click', toggleMute);
+  [['range-vol-master', 'master'], ['range-vol-music', 'music'], ['range-vol-sfx', 'sfx']].forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      audioPrefs[key] = Math.max(0, Math.min(1, Number(el.value) / 100));
+      ParkAudio.save();
+      ParkAudio.syncUI();
+    });
+  });
+
+  // ---------- AUTO DEVICE & ORIENTATION DETECTION ----------
+  function detectDeviceUI() {
+    const ua = navigator.userAgent || '';
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const isIpad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isPhone = /iPhone|Android.*Mobile|Mobile/i.test(ua) || (Math.min(w, h) < 560 && ('ontouchstart' in window));
+    const isTablet = !isIpad && !isPhone && (/Android|Tablet/i.test(ua) || (Math.min(w, h) >= 560 && Math.max(w, h) <= 1366 && ('ontouchstart' in window)));
+    const cls = isIpad ? 'device-ipad' : isPhone ? 'device-phone' : isTablet ? 'device-tablet' : 'device-desktop';
+    document.body.classList.remove('device-phone', 'device-tablet', 'device-ipad', 'device-desktop', 'orient-portrait', 'orient-landscape');
+    document.body.classList.add(cls, w >= h ? 'orient-landscape' : 'orient-portrait');
+    const lbl = document.getElementById('lbl-device-type');
+    if (lbl) lbl.textContent = isIpad ? 'iPad' : isPhone ? 'Phone' : isTablet ? 'Tablet' : 'Desktop';
+  }
+  detectDeviceUI();
+  window.addEventListener('resize', detectDeviceUI);
+  window.addEventListener('orientationchange', () => setTimeout(detectDeviceUI, 120));
+
+  // ---------- CUSTOMIZABLE TOUCH CONTROLS (SIZE + DRAG TO REPOSITION) ----------
+  const ctrlPrefs = Object.assign({ btnSize: 'medium', joySize: 140, positions: {} }, (() => {
+    try { return JSON.parse(safeGet('gv_control_prefs') || '{}') || {}; } catch (_e) { return {}; }
+  })());
+  const draggableIds = ['joystick-zone', 'build-fab', 'btn-drive-toggle'];
+
+  function applyControlPrefs() {
+    const scaleMap = { small: 0.85, medium: 1.0, large: 1.18 };
+    document.documentElement.style.setProperty('--btn-scale', String(scaleMap[ctrlPrefs.btnSize] || 1.0));
+    document.documentElement.style.setProperty('--joy-size', `${Math.max(96, Math.min(190, Number(ctrlPrefs.joySize) || 140))}px`);
+    const jl = document.getElementById('lbl-joy-size');
+    if (jl) jl.textContent = `${Math.round(Number(ctrlPrefs.joySize) || 140)}px`;
+    const jr = document.getElementById('range-joy-size');
+    if (jr) jr.value = Math.round(Number(ctrlPrefs.joySize) || 140);
+    document.querySelectorAll('[data-btn-size]').forEach(b => {
+      b.classList.toggle('blue', b.getAttribute('data-btn-size') === ctrlPrefs.btnSize);
+    });
+    draggableIds.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const p = ctrlPrefs.positions && ctrlPrefs.positions[id];
+      if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) {
+        el.style.left = `${p.left}px`;
+        el.style.top = `${p.top}px`;
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+      } else {
+        el.style.left = '';
+        el.style.top = '';
+        el.style.right = '';
+        el.style.bottom = '';
+      }
+    });
+  }
+  applyControlPrefs();
+
+  document.querySelectorAll('[data-btn-size]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ctrlPrefs.btnSize = btn.getAttribute('data-btn-size') || 'medium';
+      safeSet('gv_control_prefs', JSON.stringify(ctrlPrefs));
+      applyControlPrefs();
+      ParkAudio.sfx('ui');
+    });
+  });
+  const joySizeRange = document.getElementById('range-joy-size');
+  if (joySizeRange) {
+    joySizeRange.addEventListener('input', () => {
+      ctrlPrefs.joySize = Number(joySizeRange.value) || 140;
+      safeSet('gv_control_prefs', JSON.stringify(ctrlPrefs));
+      applyControlPrefs();
+    });
+  }
+  const customizeBtn = document.getElementById('btn-customize-controls');
+  const customizeDoneBtn = document.getElementById('btn-customize-done');
+  const resetControlsBtn = document.getElementById('btn-reset-controls');
+  function setCustomizeMode(on) {
+    customizingControls = Boolean(on);
+    document.body.classList.toggle('customizing-controls', customizingControls);
+    if (customizingControls) {
+      const m = document.getElementById('modal-settings');
+      if (m) m.classList.remove('show');
+    }
+  }
+  if (customizeBtn) customizeBtn.addEventListener('click', () => setCustomizeMode(true));
+  if (customizeDoneBtn) customizeDoneBtn.addEventListener('click', () => setCustomizeMode(false));
+  if (resetControlsBtn) resetControlsBtn.addEventListener('click', () => {
+    ctrlPrefs.btnSize = 'medium';
+    ctrlPrefs.joySize = 140;
+    ctrlPrefs.positions = {};
+    safeSet('gv_control_prefs', JSON.stringify(ctrlPrefs));
+    applyControlPrefs();
+    showToast('Controls reset to default.');
+    ParkAudio.sfx('ui');
+  });
+
+  // Drag-to-reposition controls when customize mode is active
+  draggableIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let dragging = false, ox = 0, oy = 0;
+    el.addEventListener('pointerdown', e => {
+      if (!customizingControls) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = el.getBoundingClientRect();
+      ox = e.clientX - r.left;
+      oy = e.clientY - r.top;
+      dragging = true;
+      try { el.setPointerCapture(e.pointerId); } catch (_e) {}
+    });
+    el.addEventListener('pointermove', e => {
+      if (!dragging || !customizingControls) return;
+      e.preventDefault();
+      const left = Math.max(4, Math.min(window.innerWidth - 48, e.clientX - ox));
+      const top = Math.max(4, Math.min(window.innerHeight - 48, e.clientY - oy));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      ctrlPrefs.positions = ctrlPrefs.positions || {};
+      ctrlPrefs.positions[id] = { left, top };
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      safeSet('gv_control_prefs', JSON.stringify(ctrlPrefs));
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+  });
+
+  // ---------- HIDE / SHOW INTERFACE (EYE BUTTON) & FULLSCREEN ----------
+  const uiToggleBtn = document.getElementById('btn-ui-toggle');
+  const showUiBtn = document.getElementById('btn-show-ui');
+  const hideTopBtn = document.getElementById('btn-toggle-topbar');
+  const hideMinBtn = document.getElementById('btn-toggle-minimal-ui');
+  const fullScreenBtn = document.getElementById('btn-fullscreen-toggle');
+
+  if (uiToggleBtn) uiToggleBtn.addEventListener('click', () => {
+    document.body.classList.toggle('ui-minimal');
+    ParkAudio.sfx('ui');
+  });
+  if (showUiBtn) showUiBtn.addEventListener('click', () => {
+    document.body.classList.remove('ui-minimal', 'ui-hide-top');
+    ParkAudio.sfx('ui');
+  });
+  if (hideTopBtn) hideTopBtn.addEventListener('click', () => {
+    document.body.classList.toggle('ui-hide-top');
+    hideTopBtn.classList.toggle('blue', document.body.classList.contains('ui-hide-top'));
+    ParkAudio.sfx('ui');
+  });
+  if (hideMinBtn) hideMinBtn.addEventListener('click', () => {
+    document.body.classList.toggle('ui-minimal');
+    hideMinBtn.classList.toggle('blue', document.body.classList.contains('ui-minimal'));
+    ParkAudio.sfx('ui');
+  });
+  if (fullScreenBtn) fullScreenBtn.addEventListener('click', () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_e) {}
+    ParkAudio.sfx('ui');
+  });
+
+  // ---------- ADAPTIVE FPS GRAPHICS QUALITY ----------
+  let gfxMode = safeGet('gv_gfx_mode') || 'auto';
+  let fpsFrames = 0, fpsLast = performance.now();
+  function applyGraphicsPreset(mode) {
+    const dpr = window.devicePixelRatio || 1;
+    if (mode === 'low') {
+      renderer.setPixelRatio(Math.min(dpr, 0.85));
+      renderer.shadowMap.enabled = false;
+    } else if (mode === 'medium') {
+      renderer.setPixelRatio(Math.min(dpr, 1.25));
+      renderer.shadowMap.enabled = true;
+    } else if (mode === 'high') {
+      renderer.setPixelRatio(Math.min(dpr, 1.75));
+      renderer.shadowMap.enabled = true;
+    }
+    renderer.setSize(Math.max(window.innerWidth || 1280, 320), Math.max(window.innerHeight || 720, 240), false);
+    document.querySelectorAll('[data-gfx]').forEach(b => {
+      b.classList.toggle('blue', b.getAttribute('data-gfx') === gfxMode);
+    });
+  }
+  applyGraphicsPreset(gfxMode);
+  document.querySelectorAll('[data-gfx]').forEach(b => {
+    b.addEventListener('click', () => {
+      gfxMode = b.getAttribute('data-gfx') || 'auto';
+      safeSet('gv_gfx_mode', gfxMode);
+      applyGraphicsPreset(gfxMode);
+      ParkAudio.sfx('ui');
+    });
+  });
+
+  const _origWrappedLoop = wrappedLoop;
+  wrappedLoop = function (now) {
+    fpsFrames++;
+    if (now - fpsLast >= 850) {
+      const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
+      const fEl = document.getElementById('lbl-fps');
+      if (fEl) fEl.textContent = String(fps);
+      if (gfxMode === 'auto') {
+        if (fps < 26 && renderer.shadowMap.enabled) {
+          applyGraphicsPreset('low');
+        } else if (fps > 50 && !renderer.shadowMap.enabled) {
+          applyGraphicsPreset('medium');
+        }
+      }
+      fpsFrames = 0;
+      fpsLast = now;
+    }
+    _origWrappedLoop(now);
+  };
+
+  // Start REAL asset preloading immediately while keeping the full-screen loading screen visible
+  if (overlayEl) {
+    overlayEl.classList.add('show');
+    overlayEl.style.display = 'flex';
+  }
+  if (loadBox) loadBox.style.display = 'block';
+  if (startBox) startBox.style.display = 'none';
   requestAnimationFrame(gatedLoop);
+  runProgressivePreload().catch(() => {
+    if (typeof window.__bootError === 'function') {
+      window.__bootError('Unexpected error while initializing park assets. Tap Retry.');
+    }
+  });
 })();
