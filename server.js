@@ -130,7 +130,7 @@ function scheduleDiskSave() {
 loadSavesFromDisk();
 loadRoomsFromDisk();
 
-const EXPANSION_HALVES = [20, 28, 36, 44, 52, 58];
+const EXPANSION_HALVES = [26, 36, 46, 56, 66, 76];
 
 function sanitizeParkData(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -234,7 +234,7 @@ function ensureRoomPlotSlot(room, playerId) {
   return slot;
 }
 function plotOffsetForSlot(slot) {
-  const spacing = 150;
+  const spacing = 220;
   const columns = 5;
   return { x: (slot % columns) * spacing, z: Math.floor(slot / columns) * spacing };
 }
@@ -295,7 +295,6 @@ io.on('connection', (socket) => {
         if (room.hostId === p.playerId) {
           room.hostId = Array.from(room.members)[0];
         }
-        if (room.hostId === p.playerId) room.hostId = Array.from(room.members)[0];
         persistRoom(room);
         const summary = getRoomSummary(room);
         io.to(room.code).emit('room:playerLeft', {
@@ -563,6 +562,7 @@ io.on('connection', (socket) => {
       shirtColor: p.shirtColor,
       visitingParkOwnerId: p.visitingParkOwnerId,
       worldPosition: true,
+      driving: Boolean(p.pos.driving),
       pos: { ...p.pos, x: p.pos.x + plotOffset.x, z: p.pos.z + plotOffset.z }
     });
   });
