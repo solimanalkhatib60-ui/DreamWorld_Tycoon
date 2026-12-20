@@ -317,7 +317,7 @@ window.ParkModels = (function () {
         // Animated coaster train (3 linked cars)
         const train = [];
         const carMat = std(isMega ? 0xfacc15 : 0xf43f5e, 0.32, 0.45);
-        for (let c = 0; c < 3; c++) {
+        for (let c = 0; c < 4; c++) {
           const car = new THREE.Group();
           addMesh(car, new THREE.BoxGeometry(0.95, 0.55, 1.4), carMat, 0, 0.35, 0);
           addMesh(car, new THREE.BoxGeometry(0.82, 0.26, 0.5), std(0x1e293b, 0.25, 0.6), 0, 0.58, 0.32);
@@ -394,7 +394,11 @@ window.ParkModels = (function () {
         anim.type = 'ferris';
         anim.wheel = wheel;
         anim.cabins = cabins;
-        anim.seats = cabins.map(cab => ({ node: cab, offset: [0, -0.82, 0], rotY: Math.PI / 2 }));
+        anim.seats = [];
+        cabins.forEach(cab => {
+          anim.seats.push({ node: cab, offset: [-0.24, -0.82, 0], rotY: Math.PI / 2 });
+          anim.seats.push({ node: cab, offset: [ 0.24, -0.82, 0], rotY: Math.PI / 2 });
+        });
         break;
       }
 
@@ -413,20 +417,20 @@ window.ParkModels = (function () {
         const gondola = new THREE.Group();
         gondola.position.y = 1.6;
         addMesh(gondola, new THREE.TorusGeometry(1.45, 0.25, 10, 16), std(0x2563eb, 0.35, 0.45), 0, 0, 0, Math.PI / 2, 0, 0);
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          addMesh(gondola, new THREE.BoxGeometry(0.55, 0.7, 0.45), std(0xfef08a, 0.4, 0.2), Math.cos(a) * 1.45, 0.15, Math.sin(a) * 1.45, 0, -a + Math.PI / 2, 0);
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          addMesh(gondola, new THREE.BoxGeometry(0.5, 0.7, 0.42), std(0xfef08a, 0.4, 0.2), Math.cos(a) * 1.48, 0.15, Math.sin(a) * 1.48, 0, -a + Math.PI / 2, 0);
         }
         g.add(gondola);
         anim.type = 'drop';
         anim.gondola = gondola;
         anim.t = 0;
         anim.seats = [];
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
           anim.seats.push({
             node: gondola,
-            offset: [Math.cos(a) * 1.48, -0.05, Math.sin(a) * 1.48],
+            offset: [Math.cos(a) * 1.5, -0.05, Math.sin(a) * 1.5],
             rotY: -a + Math.PI / 2
           });
         }
@@ -444,8 +448,8 @@ window.ParkModels = (function () {
         addMesh(crown, new THREE.CylinderGeometry(4.1, 4.1, 0.32, 16), std(0xfacc15, 0.35, 0.4, { emissive: 0xd97706, emissiveIntensity: 0.2 }), 0, -0.08, 0);
 
         const swings = [];
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
           const sw = new THREE.Group();
           sw.position.set(Math.cos(a) * 3.55, -0.2, Math.sin(a) * 3.55);
           addMesh(sw, new THREE.CylinderGeometry(0.025, 0.025, 3.2, 6), std(0x94a3b8, 0.3, 0.8), 0, -1.6, 0, 0, 0, 0, false, false);
@@ -552,7 +556,12 @@ window.ParkModels = (function () {
         anim.raft = raft;
         anim.t = 0;
         anim.seats = [
-          { node: raft, offset: [0, -0.05, 0], rotY: 0 }
+          { node: raft, offset: [0, -0.05,  0.0],  rotY: 0 },
+          { node: raft, offset: [-0.22, -0.05, -0.35], rotY: 0 },
+          { node: raft, offset: [ 0.22, -0.05, -0.35], rotY: 0 },
+          { node: raft, offset: [0, -0.05,  0.42], rotY: 0 },
+          { node: raft, offset: [-0.22, -0.05,  0.22], rotY: 0 },
+          { node: raft, offset: [ 0.22, -0.05,  0.22], rotY: 0 }
         ];
         break;
       }
@@ -569,12 +578,12 @@ window.ParkModels = (function () {
           addMesh(g, new THREE.BoxGeometry(0.4, 0.08, 1.8), std(0x16a34a, 0.8, 0), Math.cos(a) * 0.7, 3.6, Math.sin(a) * 0.7, 0.35, -a + Math.PI / 2, 0);
         }
         const boats = [];
-        [0xf59e0b, 0xef4444, 0x3b82f6].forEach((c, i) => {
+        [0xf59e0b, 0xef4444, 0x3b82f6, 0x10b981].forEach((c, i) => {
           const boat = new THREE.Group();
           addMesh(boat, new THREE.BoxGeometry(1.1, 0.38, 2.1), std(c, 0.45, 0.1), 0, 0.48, 0);
           addMesh(boat, new THREE.BoxGeometry(0.85, 0.16, 1.3), std(0xfef3c7, 0.65, 0.05), 0, 0.68, 0);
           g.add(boat);
-          boats.push({ boat, phase: i * ((Math.PI * 2) / 3) });
+          boats.push({ boat, phase: i * ((Math.PI * 2) / 4) });
         });
         anim.type = 'boat';
         anim.boats = boats;
@@ -957,7 +966,7 @@ window.ParkModels = (function () {
         addMesh(g, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
         const cars = [];
         const seats = [];
-        const numCars = 4; // 4 cars x 2 seats = 8 seats matching catalog capacity
+        const numCars = isKid ? 4 : 6; // kiddie_train=8 seats, mini_train=12 seats
         const colors = [0xdc2626, 0x2563eb, 0x16a34a, 0xf59e0b];
         for (let i = 0; i < numCars; i++) {
           const car = new THREE.Group();
@@ -1010,6 +1019,7 @@ window.ParkModels = (function () {
         const slideRiders = [];
         for (let i = 0; i < 2; i++) {
           const sr = new THREE.Group();
+          sr.userData.playMode = 'playing';
           sr.position.set(-1.8 + (i === 0 ? -0.18 : 0.18), 0.18, 2.5);
           g.add(sr);
           slideRiders.push({ node: sr, phase: i * 0.5, xOff: i === 0 ? -0.18 : 0.18 });
@@ -1068,9 +1078,9 @@ window.ParkModels = (function () {
         // Front entrance arch
         addMesh(g, new THREE.BoxGeometry(2.6, 2.6, 0.5), std(0x0f172a, 0.5, 0.3), 0, 1.3, th.d / 2 + 0.1);
         const seats = [];
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 14; i++) {
           const s = new THREE.Group();
-          s.position.set(-1.4 + (i % 4) * 0.95, 0.4, th.d * 0.28 + Math.floor(i / 4) * 0.65);
+          s.position.set(-1.8 + (i % 5) * 0.9, 0.4, th.d * 0.24 + Math.floor(i / 5) * 0.58);
           g.add(s);
           seats.push(s);
         }
@@ -1342,6 +1352,7 @@ window.ParkModels = (function () {
         const waterSlides = [];
         for (let i = 0; i < 2; i++) {
           const s = new THREE.Group();
+          s.userData.playMode = 'playing';
           const side = i === 0 ? -1.8 : 1.8;
           s.position.set(side, 0.3, 2.2);
           g.add(s);
@@ -1353,6 +1364,7 @@ window.ParkModels = (function () {
           const a = (i / 8) * Math.PI * 2;
           const r = i % 2 === 0 ? 3.2 : 2.5;
           const s = new THREE.Group();
+          s.userData.playMode = 'playing';
           s.position.set(Math.cos(a) * r, 0.26, Math.sin(a) * (r * 0.85));
           g.add(s);
           splashRiders.push({ node: s, angle: a, radius: r, phase: i * 0.8 });
