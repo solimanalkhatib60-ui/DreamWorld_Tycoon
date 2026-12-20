@@ -896,23 +896,7 @@
 
   // ---------- JOYSTICK INPUT (CAMERA-RELATIVE, MULTITOUCH-SAFE, DYNAMIC SIZE) ----------
   const joy = { active: false, id: null, dx: 0, dy: 0 };
-  const __dbg = { lastEvt: 'none', evtCount: 0, loopCount: 0, lastDt: 0, blocked: 'none', lastErr: '' };
-  const debugHudEl = document.getElementById('debug-hud');
-  function updateDebugHud() {
-    if (!debugHudEl) return;
-    const pid = (state && state.playerId) ? String(state.playerId).slice(0, 10) : 'none';
-    const blk = playerRideSession ? 'ride'
-      : (customizingControls ? 'customize'
-      : (__dbg.blocked !== 'none' ? __dbg.blocked
-      : (state && state.driving ? 'driving' : 'none')));
-    debugHudEl.textContent =
-      `DBG r7 | PID:${pid}\n` +
-      `JOY: x=${joy.dx.toFixed(2)} y=${joy.dy.toFixed(2)} act=${joy.active} id=${joy.id}\n` +
-      `EVT: ${__dbg.lastEvt} (#${__dbg.evtCount})\n` +
-      `LOOP: #${__dbg.loopCount} start=${typeof gameStarted !== 'undefined' ? gameStarted : '?'} dt=${__dbg.lastDt.toFixed(3)}\n` +
-      `POS: x=${playerState.x.toFixed(1)} y=${(playerState.y || 0).toFixed(1)} z=${playerState.z.toFixed(1)} spd=${playerState.speed.toFixed(1)}\n` +
-      `BLK: ${blk}` + (__dbg.lastErr ? `\nERR: ${__dbg.lastErr}` : '');
-  }
+
   const joyZone = document.getElementById('joystick-zone');
   const joyKnob = document.getElementById('joystick-knob');
   let customizingControls = false;
@@ -961,7 +945,6 @@
       e.stopPropagation();
       // Always allow a fresh touch on the joystick zone to take control cleanly
       // so a missed pointerup/lost capture can NEVER permanently lock movement.
-      __dbg.lastEvt = 'pdown:' + e.pointerId; __dbg.evtCount++;
       if (joy.active && joy.id !== null && joy.id !== e.pointerId) resetJoy();
       joy.active = true;
       joy.id = e.pointerId;
@@ -972,11 +955,9 @@
       if (customizingControls || !joy.active || e.pointerId !== joy.id) return;
       e.preventDefault();
       e.stopPropagation();
-      __dbg.lastEvt = 'pmove:' + e.pointerId; __dbg.evtCount++;
       updateJoyFromClient(e.clientX, e.clientY);
     });
     joyZone.addEventListener('pointerup', e => {
-      __dbg.lastEvt = 'pup:' + e.pointerId; __dbg.evtCount++;
       if (e.pointerId === joy.id) resetJoy();
     });
     joyZone.addEventListener('pointercancel', e => {
@@ -3945,9 +3926,6 @@
     requestAnimationFrame(wrappedLoop);
     const dt = Math.max(0.001, Math.min(0.05, (now - lastT) / 1000));
     lastT = now;
-    __dbg.loopCount++;
-    __dbg.lastDt = dt;
-    __dbg.blocked = 'none';
     try {
     if (playerActiveTimer > 0) playerActiveTimer = Math.max(0, playerActiveTimer - dt);
 
@@ -4009,7 +3987,7 @@
       // Solid collision against city houses (walk freely AROUND them on sidewalks & streets!)
       if (!blocked) {
         for (const h of cityHouses) {
-          if (Math.hypot(nextX - h.x, nextZ - h.z) < 4.6) { blocked = true; __dbg.blocked = 'house'; break; }
+          if (Math.hypot(nextX - h.x, nextZ - h.z) < 4.6) { blocked = true; break; }
         }
       }
 
@@ -4173,10 +4151,7 @@
       if (wrappedLoop._sFrame === 0) renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(scene, camera);
-    } catch (loopErr) {
-      __dbg.lastErr = String(loopErr && loopErr.message ? loopErr.message : loopErr).slice(0, 80);
-    }
-    if ((__dbg.loopCount % 6) === 0) updateDebugHud();
+    } catch (_loopErr) {}
   }
 
   // Optional keyboard fallback alongside tablet joystick
@@ -4726,8 +4701,6 @@
     fpsFrames++;
     if (now - fpsLast >= 850) {
       const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
-      const fEl = document.getElementById('lbl-fps');
-      if (fEl) fEl.textContent = String(fps);
       if (gfxMode === 'auto') {
         if (fps < 26 && renderer.shadowMap.enabled) {
           applyGraphicsPreset('low');
