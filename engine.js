@@ -3915,12 +3915,209 @@
     _origLoop(now);
   }
 
-  // Boot & render Frame 1 immediately
-  loadLocal();
-  ensureOwnedParkGate();
+  // ---------- PRE-GAME PROGRESSIVE LOADING SCREEN ----------
+  let gameStarted = false;
+  let preloadPromise = null;
+  let preloadComplete = false;
+  let multiplayerBooted = false;
+  const preloadedAssets = new Set();
+
+  function disposeTempObject(obj) {
+    if (!obj || typeof obj.traverse !== 'function') return;
+    obj.traverse(child => {
+      if (child.geometry && typeof child.geometry.dispose === 'function') {
+        child.geometry.dispose();
+      }
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach(m => {
+          if (m && typeof m.dispose === 'function') m.dispose();
+        });
+      }
+    });
+  }
+
+  function yieldFrame() {
+    return new Promise(resolve => setTimeout(resolve, 16));
+  }
+
+  function buildPreloadTasks() {
+    const tasks = [];
+    // 1. Essential textures & saved park state
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading grass texture', run: () => Tex.grass(12) });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading road & path textures', run: () => { Tex.asphalt(); Tex.stonePath(); } });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading water & sign textures', run: () => { Tex.water(); Tex.signTexture(state.parkName.toUpperCase(), '#1e3a8a', '#fde047'); } });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading saved park layout', run: () => { loadLocal(); ensureOwnedParkGate(); } });
+
+    // 2. Environment warm-up
+    tasks.push({ stage: 'Preparing Environment...', detail: 'Updating camera & terrain bounds', run: () => { updateCamera(1); rebuildSharedWorld(); } });
+    tasks.push({ stage: 'Preparing Environment...', detail: 'Rendering initial park frame', run: () => { renderer.render(scene, camera); } });
+
+    // 3. Essential building models + any saved placed items (deduplicated)
+    const essentialModels = new Set([
+      'entrance_gate', 'path_stone', 'path_road', 'tree_oak', 'tree_palm',
+      'lamp_post', 'bench_wood', 'trash_bin'
+    ]);
+    state.items.forEach(it => {
+      const def = Cat.getItem(it.id);
+      if (def && def.model) essentialModels.add(def.model);
+    });
+    Array.from(essentialModels).slice(0, 18).forEach(modelId => {
+      tasks.push({
+        stage: 'Loading Buildings...',
+        detail: `Preparing model: ${modelId}`,
+        run: () => {
+          if (preloadedAssets.has('model:' + modelId)) return;
+          const tmp = Mod.buildModel(modelId);
+          disposeTempObject(tmp);
+          preloadedAssets.add('model:' + modelId);
+        }
+      });
+    });
+
+    // 4. Visitor NPC rig warm-up
+    tasks.push({
+      stage: 'Preparing Visitors...',
+      detail: 'Preparing articulated NPC rig & emojis',
+      run: () => {
+        if (preloadedAssets.has('npc:human')) return;
+        const h = Mod.createHuman({ gender: 'male', shirtColor: '#2563eb' });
+        Mod.animateHuman(h, 2.0, 0.016, false);
+        const em = Mod.createEmojiSprite('🙂');
+        disposeTempObject(h);
+        disposeTempObject(em);
+        preloadedAssets.add('npc:human');
+      }
+    });
+
+    // 5. Vehicle warm-up
+    tasks.push({
+      stage: 'Preparing Environment...',
+      detail: 'Preparing player vehicle & controls',
+      run: () => {
+        if (playerCar) playerCar.visible = Boolean(state.driving);
+        if (playerMesh) playerMesh.visible = !Boolean(state.driving);
+      }
+    });
+
+    // 6. Final HUD, multiplayer & frame sync
+    tasks.push({
+      stage: 'Almost Ready...',
+      detail: 'Synchronizing HUD & online services',
+      run: () => {
+        updateHUD();
+        if (!multiplayerBooted) {
+          multiplayerBooted = true;
+          initMultiplayer();
+        }
+        renderer.render(scene, camera);
+      }
+    });
+
+    return tasks;
+  }
+
+  function runProgressivePreload() {
+    if (preloadPromise) return preloadPromise;
+    preloadPromise = (async () => {
+      const statusEl = document.getElementById('loading-status');
+      const pctEl = document.getElementById('loading-pct');
+      const fillEl = document.getElementById('loading-bar-fill');
+      const detailEl = document.getElementById('loading-detail');
+      const contBtn = document.getElementById('btn-pregame-continue');
+
+      const tasks = buildPreloadTasks();
+      const total = Math.max(1, tasks.length);
+
+      for (let i = 0; i < tasks.length; i++) {
+        const t = tasks[i];
+        if (statusEl) statusEl.textContent = t.stage;
+        if (detailEl) detailEl.textContent = t.detail;
+        try {
+          await t.run();
+        } catch (err) {
+          if (detailEl) detailEl.textContent = `Skipped non-critical step: ${t.detail}`;
+        }
+        const pct = Math.min(100, Math.round(((i + 1) / total) * 100));
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        await yieldFrame();
+      }
+
+      preloadComplete = true;
+      if (statusEl) statusEl.textContent = 'Ready!';
+      if (detailEl) detailEl.textContent = `Loaded ${tasks.length} essential park resources.`;
+      if (contBtn) {
+        contBtn.style.display = 'block';
+        contBtn.disabled = false;
+      }
+      return true;
+    })();
+    return preloadPromise;
+  }
+
+  function scheduleBackgroundAssetWarmup() {
+    // Lazily warm remaining catalog model definitions in idle slices without blocking gameplay
+    const queue = Cat.ITEMS
+      .map(i => i.model)
+      .filter(m => m && !preloadedAssets.has('model:' + m));
+    const seen = new Set();
+    const uniqueQueue = queue.filter(m => (seen.has(m) ? false : (seen.add(m), true)));
+    let idx = 0;
+    function step() {
+      if (idx >= uniqueQueue.length) return;
+      const modelId = uniqueQueue[idx++];
+      try {
+        const tmp = Mod.buildModel(modelId);
+        disposeTempObject(tmp);
+        preloadedAssets.add('model:' + modelId);
+      } catch (_e) {}
+      setTimeout(step, 350);
+    }
+    setTimeout(step, 1500);
+  }
+
+  function gatedLoop(now) {
+    if (gameStarted) {
+      // Transition cleanly once into wrappedLoop (which schedules itself)
+      return;
+    }
+    // Gentle scenic preview while on the start/loading screen without advancing gameplay or economy
+    updateCamera(0.016);
+    renderer.render(scene, camera);
+    requestAnimationFrame(gatedLoop);
+  }
+
+  // Wire PLAY and CONTINUE buttons
+  const playBtn = document.getElementById('btn-pregame-play');
+  const contBtn = document.getElementById('btn-pregame-continue');
+  const overlayEl = document.getElementById('pregame-overlay');
+  const startBox = document.getElementById('pregame-start-actions');
+  const loadBox = document.getElementById('pregame-loading-box');
+
+  if (playBtn) {
+    playBtn.addEventListener('click', () => {
+      if (preloadPromise) return;
+      if (startBox) startBox.style.display = 'none';
+      if (loadBox) loadBox.style.display = 'block';
+      runProgressivePreload();
+    });
+  }
+
+  if (contBtn) {
+    contBtn.addEventListener('click', () => {
+      if (!preloadComplete || gameStarted) return;
+      gameStarted = true;
+      if (overlayEl) overlayEl.classList.remove('show');
+      lastT = performance.now();
+      requestAnimationFrame(wrappedLoop);
+      scheduleBackgroundAssetWarmup();
+    });
+  }
+
+  // Initial scenic frame behind the PLAY screen (no gameplay or billing starts until CONTINUE!)
   updateHUD();
   updateCamera(1);
   renderer.render(scene, camera);
-  initMultiplayer();
-  requestAnimationFrame(wrappedLoop);
+  requestAnimationFrame(gatedLoop);
 })();
