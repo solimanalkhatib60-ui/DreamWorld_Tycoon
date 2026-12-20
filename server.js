@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261220r16',
+    buildVersion: '20261220r17',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
