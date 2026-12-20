@@ -81,8 +81,9 @@
 
   const canvas = document.getElementById('game-canvas');
   let renderer;
+  const isTouchLite = /Android|iPhone|iPad|Mobile|Tablet/i.test(navigator.userAgent || '') || ('ontouchstart' in window);
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouchLite, powerPreference: 'high-performance', alpha: false });
   } catch (err) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -97,12 +98,14 @@
   }
   const initW = Math.max(window.innerWidth || 1280, 320);
   const initH = Math.max(window.innerHeight || 720, 240);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75)); // optimized for Galaxy Tab A8
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchLite ? 1.15 : 1.5)); // smooth 30-60 FPS on Galaxy Tab A8
   renderer.setSize(initW, initH, false);
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isTouchLite ? (THREE.BasicShadowMap || THREE.PCFShadowMap) : THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
 
   const scene = new THREE.Scene();
@@ -118,7 +121,7 @@
   const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
   sunLight.position.set(45, 70, 35);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(isTouchLite ? 512 : 1024, isTouchLite ? 512 : 1024);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 210;
   const sc = 86;
@@ -3000,6 +3003,11 @@
       if (isRideItem && !isRideOperating(it)) {
         effDt = 0;
       }
+      if (!isGate && it) {
+        const bdx = it.x - camera.position.x;
+        const bdz = it.z - camera.position.z;
+        if (bdx * bdx + bdz * bdz > 12100) return; // skip animation beyond 110m
+      }
       Mod.animateBuilding(mesh, effDt, isNight, it ? it.broken : false, state.isParkFull, state.isOpen);
     });
 
@@ -3960,6 +3968,10 @@
       updateHUD();
     }
 
+    if (renderer.shadowMap.enabled) {
+      wrappedLoop._sFrame = ((wrappedLoop._sFrame || 0) + 1) % (isTouchLite ? 4 : 2);
+      if (wrappedLoop._sFrame === 0) renderer.shadowMap.needsUpdate = true;
+    }
     renderer.render(scene, camera);
   }
 
