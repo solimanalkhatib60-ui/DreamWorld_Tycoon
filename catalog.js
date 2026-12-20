@@ -368,6 +368,79 @@ window.ParkCatalog = (function () {
       size: [9, 8], model: 'motion_simulator', unlockRating: 200, icon: '🛸',
       desc: 'Hydraulic capsule launching guests on a cosmic adventure.'
     },
+    // ---------- 12 NEW RIDES & ATTRACTIONS ----------
+    {
+      id: 'pirate_ship', name: 'Pirate Ship', cat: 'thrill_rides', type: 'ride',
+      price: 2100, upkeep: 42, ticketPrice: 18, capacity: 12, duration: 10, excitement: 82, quality: 86, nausea: 36,
+      size: [11, 7], model: 'pirate_ship', unlockRating: 0, icon: '🏴‍☠️',
+      desc: 'Swinging wooden galleon soaring high above the plaza.'
+    },
+    {
+      id: 'spinning_coaster', name: 'Spinning Coaster', cat: 'roller_coasters', type: 'ride',
+      price: 4600, upkeep: 70, ticketPrice: 28, capacity: 8, duration: 12, excitement: 89, quality: 88, nausea: 44,
+      size: [18, 13], model: 'spinning_coaster', unlockRating: 50, icon: '🌀',
+      desc: 'High-speed coaster with freely rotating passenger cars.'
+    },
+    {
+      id: 'sky_loop', name: 'Sky Loop', cat: 'roller_coasters', type: 'ride',
+      price: 5800, upkeep: 88, ticketPrice: 36, capacity: 8, duration: 11, excitement: 95, quality: 92, nausea: 50,
+      size: [18, 12], model: 'sky_loop', unlockRating: 100, icon: '🔁',
+      desc: 'Towering vertical loop coaster with dramatic inversions.'
+    },
+    {
+      id: 'flying_saucers', name: 'Flying Saucers', cat: 'family_rides', type: 'ride',
+      price: 1650, upkeep: 28, ticketPrice: 12, capacity: 8, duration: 10, excitement: 70, quality: 84, nausea: 22,
+      size: [9, 9], model: 'flying_saucers', unlockRating: 0, icon: '🛸',
+      desc: 'Spinning neon saucer pods orbiting a glowing cosmic hub.'
+    },
+    {
+      id: 'splash_battle', name: 'Splash Battle', cat: 'water_rides', type: 'ride',
+      price: 2600, upkeep: 44, ticketPrice: 18, capacity: 8, duration: 11, excitement: 78, quality: 86, nausea: 10,
+      size: [12, 10], model: 'splash_battle', unlockRating: 50, icon: '💦',
+      desc: 'Interactive boat battle through fountains and water cannons.'
+    },
+    {
+      id: 'mini_log_flume', name: 'Mini Log Flume', cat: 'water_rides', type: 'ride',
+      price: 1900, upkeep: 32, ticketPrice: 14, capacity: 6, duration: 10, excitement: 72, quality: 84, nausea: 10,
+      size: [10, 8], model: 'mini_log_flume', unlockRating: 0, icon: '🪵',
+      desc: 'Family-friendly log chute ending with a cheerful splash.'
+    },
+    {
+      id: 'haunted_train', name: 'Haunted Train', cat: 'unique_attractions', type: 'ride',
+      price: 2850, upkeep: 42, ticketPrice: 20, capacity: 8, duration: 12, excitement: 80, quality: 86, nausea: 12,
+      size: [12, 9], model: 'haunted_train', unlockRating: 50, icon: '👻',
+      desc: 'Spooky ghost locomotive winding through glowing ruins.'
+    },
+    {
+      id: 'enterprise_ride', name: 'Enterprise Ride', cat: 'thrill_rides', type: 'ride',
+      price: 3100, upkeep: 50, ticketPrice: 24, capacity: 12, duration: 11, excitement: 88, quality: 87, nausea: 48,
+      size: [11, 11], model: 'enterprise_ride', unlockRating: 50, icon: '⭕',
+      desc: 'Giant spinning wheel that tilts upright into the sky.'
+    },
+    {
+      id: 'top_spin', name: 'Top Spin', cat: 'thrill_rides', type: 'ride',
+      price: 3300, upkeep: 54, ticketPrice: 26, capacity: 10, duration: 10, excitement: 91, quality: 89, nausea: 52,
+      size: [10, 8], model: 'top_spin', unlockRating: 100, icon: '🔄',
+      desc: 'Twin hydraulic arms flipping riders head-over-heels.'
+    },
+    {
+      id: 'sky_swing', name: 'Sky Swing', cat: 'thrill_rides', type: 'ride',
+      price: 2750, upkeep: 46, ticketPrice: 22, capacity: 8, duration: 11, excitement: 85, quality: 88, nausea: 30,
+      size: [10, 10], model: 'sky_swing', unlockRating: 50, icon: '🪂',
+      desc: 'Tall star-tower swing spinning riders high in the breeze.'
+    },
+    {
+      id: 'water_playground', name: 'Water Playground', cat: 'water_rides', type: 'ride',
+      price: 1350, upkeep: 22, ticketPrice: 10, capacity: 10, duration: 12, excitement: 66, quality: 85, nausea: 0,
+      size: [10, 9], model: 'water_playground', unlockRating: 0, icon: '🏖️',
+      desc: 'Splash pad with tipping bucket, mini slides & water jets.'
+    },
+    {
+      id: 'interactive_dark_ride', name: 'Interactive Dark Ride', cat: 'unique_attractions', type: 'ride',
+      price: 3750, upkeep: 52, ticketPrice: 26, capacity: 8, duration: 12, excitement: 87, quality: 90, nausea: 10,
+      size: [11, 9], model: 'interactive_dark_ride', unlockRating: 100, icon: '🎯',
+      desc: 'Indoor laser-target adventure with animated glowing scenes.'
+    },
     {
       id: 'souvenir_shop',
       cat: 'shops',
