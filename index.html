@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,10 +7,35 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Grand Vista Park Tycoon 3D</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261220r2" />
 </head>
 <body>
-  <canvas id="game-canvas"></canvas>
+    <canvas id="game-canvas"></canvas>
+
+  <!-- FULL-SCREEN PRE-GAME LOADING SCREEN (SHOWN IMMEDIATELY ON OPEN) -->
+  <div id="pregame-overlay" class="show" role="dialog" aria-modal="true" aria-label="Game Loading Screen" style="display:flex;z-index:9999;">
+    <div class="pregame-card">
+      <div class="pregame-badge">🎢 3D Theme Park Tycoon</div>
+      <h1 class="pregame-title">Grand Vista Park Tycoon 3D</h1>
+      <p class="pregame-sub" id="pregame-subtitle">Preparing your park, rides, visitors, and environment...</p>
+
+      <div id="pregame-loading-box" style="display:block;">
+        <div class="loading-header">
+          <span id="loading-status">Loading Engine...</span>
+          <span id="loading-pct">0%</span>
+        </div>
+        <div class="loading-track">
+          <div id="loading-bar-fill" style="width:0%;"></div>
+        </div>
+        <div id="loading-detail">Starting initialization...</div>
+        <button type="button" id="btn-loading-retry" class="pregame-btn primary" style="display:none;margin-top:16px;" onclick="location.reload()">↺ RETRY</button>
+      </div>
+
+      <div id="pregame-start-actions" style="display:none;">
+        <button type="button" id="btn-pregame-play" class="pregame-btn ready" disabled>▶ PLAY</button>
+      </div>
+    </div>
+  </div>
 
   <!-- TOP HUD -->
   <div id="hud-top">
@@ -26,7 +52,9 @@
       <button class="hud-btn" id="btn-staff">👷 Staff</button>
       <button class="hud-btn primary" id="btn-multi">🌐 Online</button>
       <button class="hud-btn" id="btn-save">💾 Save</button>
-      <button class="hud-btn" id="btn-settings">⚙️</button>
+      <button class="hud-btn" id="btn-audio-toggle" title="Mute / Unmute Audio">🔊</button>
+      <button class="hud-btn" id="btn-ui-toggle" title="Hide / Show Interface">👁️</button>
+      <button class="hud-btn" id="btn-settings" title="Settings">⚙️</button>
     </div>
   </div>
 
@@ -36,7 +64,12 @@
     <button class="mini-btn" id="btn-return-home">Return to My Park</button>
   </div>
 
-  <div id="toast"></div>
+  <div id="toast" title="Tap to dismiss"></div>
+  <button type="button" id="btn-show-ui" title="Show Interface">👁️ Show UI</button>
+  <div id="customize-bar">
+    <span>✋ Drag controls to reposition</span>
+    <button type="button" class="mini-btn blue" id="btn-customize-done">Done</button>
+  </div>
 
   <!-- TOUCH JOYSTICK -->
   <div id="joystick-zone">
@@ -250,10 +283,59 @@
       </div>
       <div class="panel-box" style="margin-top:10px;">
         <div class="label">Day / Night Lighting Mode</div>
-        <div style="display:flex;gap:8px;margin-top:8px;">
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
           <button class="mini-btn blue" id="btn-time-auto">Auto Cycle</button>
           <button class="mini-btn" id="btn-time-day">Day</button>
           <button class="mini-btn" id="btn-time-night">Night</button>
+        </div>
+      </div>
+
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">🔊 Audio &amp; Speaker</div>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;">
+          <button class="mini-btn blue" id="btn-audio-mute-settings">Mute / Unmute</button>
+          <span id="lbl-audio-state" style="font-size:12px;color:#94a3b8;">Audio On</span>
+        </div>
+        <div class="label" style="margin-top:8px;">Master Volume: <strong id="lbl-vol-master">80%</strong></div>
+        <input type="range" id="range-vol-master" min="0" max="100" step="5" value="80" style="width:100%;margin-top:4px;" />
+        <div class="label" style="margin-top:6px;">Music Volume: <strong id="lbl-vol-music">40%</strong></div>
+        <input type="range" id="range-vol-music" min="0" max="100" step="5" value="40" style="width:100%;margin-top:4px;" />
+        <div class="label" style="margin-top:6px;">Sound Effects (SFX): <strong id="lbl-vol-sfx">80%</strong></div>
+        <input type="range" id="range-vol-sfx" min="0" max="100" step="5" value="80" style="width:100%;margin-top:4px;" />
+      </div>
+
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">📱 Mobile &amp; Tablet Controls (<span id="lbl-device-type">Auto</span>)</div>
+        <div class="label" style="margin-top:6px;">Button Size</div>
+        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+          <button class="mini-btn" id="btn-size-small" data-btn-size="small">Small</button>
+          <button class="mini-btn blue" id="btn-size-medium" data-btn-size="medium">Medium</button>
+          <button class="mini-btn" id="btn-size-large" data-btn-size="large">Large</button>
+        </div>
+        <div class="label" style="margin-top:8px;">Joystick Size: <strong id="lbl-joy-size">140px</strong></div>
+        <input type="range" id="range-joy-size" min="96" max="190" step="4" value="140" style="width:100%;margin-top:4px;" />
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <button class="mini-btn blue" id="btn-customize-controls">✋ Customize Positions</button>
+          <button class="mini-btn" id="btn-reset-controls">↺ Reset Controls</button>
+        </div>
+      </div>
+
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">👁️ Interface &amp; Display</div>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+          <button class="mini-btn" id="btn-toggle-topbar">Hide Top Bar</button>
+          <button class="mini-btn" id="btn-toggle-minimal-ui">Hide Extra UI</button>
+          <button class="mini-btn blue" id="btn-fullscreen-toggle">⛶ Full Screen</button>
+        </div>
+      </div>
+
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">⚡ Graphics Quality (Adaptive FPS: <strong id="lbl-fps">--</strong>)</div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+          <button class="mini-btn blue" id="btn-gfx-auto" data-gfx="auto">Auto</button>
+          <button class="mini-btn" id="btn-gfx-low" data-gfx="low">Low</button>
+          <button class="mini-btn" id="btn-gfx-medium" data-gfx="medium">Medium</button>
+          <button class="mini-btn" id="btn-gfx-high" data-gfx="high">High</button>
         </div>
       </div>
     </div>
@@ -262,10 +344,14 @@
   <!-- LIBRARIES & GAME MODULES (Multi-CDN Three.js Fallback + Safe Boot) -->
   <script>
     window.addEventListener('error', function (e) {
+      if (!e || !e.message) return;
+      if (/socket\.io|ResizeObserver|Script error/i.test(e.message)) return;
       var t = document.getElementById('toast');
-      if (t && e && e.message && e.message.indexOf('socket.io') === -1) {
-        t.textContent = 'Game Error: ' + e.message;
+      if (t) {
+        t.textContent = 'Notice: ' + e.message;
         t.classList.add('show');
+        clearTimeout(t._errTimer);
+        t._errTimer = setTimeout(function () { t.classList.remove('show'); }, 3500);
       }
     });
     function loadScript(src, onOk, onErr) {
@@ -275,24 +361,40 @@
       s.onerror = onErr || function () {};
       document.body.appendChild(s);
     }
+    window.__bootProgress = function (pct, status, detail) {
+      var s = document.getElementById('loading-status');
+      var p = document.getElementById('loading-pct');
+      var f = document.getElementById('loading-bar-fill');
+      var d = document.getElementById('loading-detail');
+      var clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (s && status) s.textContent = status;
+      if (p) p.textContent = clamped + '%';
+      if (f) f.style.width = clamped + '%';
+      if (d && detail) d.textContent = detail;
+    };
+    window.__bootError = function (msg) {
+      window.__bootProgress(0, 'Loading Error', msg);
+      var r = document.getElementById('btn-loading-retry');
+      if (r) r.style.display = 'block';
+    };
     function bootGameModules() {
       // Load Socket.IO first. The game engine calls io() during startup,
       // so loading this script in parallel can create a false offline state.
       loadScript('/socket.io/socket.io.js', function () {
-        loadScript('textures.js', function () {
-          loadScript('catalog.js', function () {
-            loadScript('models.js', function () {
-              loadScript('engine.js');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r2', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r2', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r2', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r2');
             });
           });
         });
       }, function () {
         // Keep the single-player game available if the multiplayer endpoint
         // is unavailable; the Online panel will show the connection problem.
-        loadScript('textures.js', function () {
-          loadScript('catalog.js', function () {
-            loadScript('models.js', function () {
-              loadScript('engine.js');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r2', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r2', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r2', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r2');
             });
           });
         });
@@ -309,7 +411,7 @@
       if (idx >= threeCdns.length) {
         var t = document.getElementById('toast');
         if (t) {
-          t.textContent = 'Could not load Three.js 3D engine from CDN. Check internet connection.';
+          if (window.__bootError) window.__bootError('Could not load Three.js 3D engine. Check internet connection and tap Retry.'); t.textContent = 'Could not load Three.js 3D engine from CDN. Check internet connection.';
           t.classList.add('show');
         }
         return;
@@ -321,7 +423,8 @@
         tryLoadThree(idx + 1);
       });
     }
-    tryLoadThree(0);
+    window.__bootProgress(5, 'Loading Engine...', 'Loading Three.js 3D library...'); tryLoadThree(0);
   </script>
 </body>
 </html>
+```
