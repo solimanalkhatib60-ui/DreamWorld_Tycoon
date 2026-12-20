@@ -779,15 +779,29 @@
     if (!seats || seats.length === 0) return null;
     const idx = preferredIdx >= 0 ? (preferredIdx % seats.length) : Math.floor(Math.random() * seats.length);
     const seat = seats[idx];
-    if (!seat || !seat.node) return null;
+    if (!seat) return null;
+
+    // Support BOTH wrapped { node, offset, rotY } seats AND bare THREE.Group seats
+    const isWrapped = Boolean(seat.node && Array.isArray(seat.offset));
+    const seatNode = isWrapped ? seat.node : seat;
+    if (!seatNode || typeof seatNode.add !== 'function') return null;
+
+    const playMode = (seatNode.userData && seatNode.userData.playMode) || 'sitting';
+    const isStandingPlay = (playMode === 'playing' || playMode === 'standing');
+    // animateHuman(isSitting=true) puts hips at +0.54m above mesh.position.y -> -0.52m seats hips flush on the cushion!
+    const offset = isWrapped
+      ? seat.offset
+      : (isStandingPlay ? [0, 0, 0] : [0, -0.52, 0]);
+    const rotY = isWrapped ? (seat.rotY || 0) : (seat.rotation ? 0 : 0);
 
     if (mesh.parent) mesh.parent.remove(mesh);
-    seat.node.add(mesh);
-    mesh.position.set(seat.offset[0], seat.offset[1], seat.offset[2]);
-    mesh.rotation.set(0, seat.rotY || 0, 0);
+    seatNode.add(mesh);
+    mesh.position.set(offset[0], offset[1], offset[2]);
+    mesh.rotation.set(0, rotY, 0);
     mesh.visible = true;
-    Mod.animateHuman(mesh, 0, 0.016, true);
-    return { seatIdx: idx, seatNode: seat.node };
+    if (mesh.userData) mesh.userData.playMode = playMode;
+    Mod.animateHuman(mesh, isStandingPlay ? 2.6 : 0, 0.016, !isStandingPlay);
+    return { seatIdx: idx, seatNode, playMode };
   }
 
   function detachHumanFromRide(mesh, targetParent, item) {
@@ -798,6 +812,7 @@
     mesh.position.set(ex.x, 0, ex.z);
     mesh.rotation.set(0, 0, 0);
     mesh.visible = true;
+    if (mesh.userData) mesh.userData.playMode = null;
     Mod.animateHuman(mesh, 0, 0.016, false);
     return ex;
   }
@@ -2461,7 +2476,11 @@
       v.visitTime = (v.visitTime || 0) + dt;
       v.hunger = Math.min(100, v.hunger + dt * 0.5);
 
-      if (v.state === 'riding') { Mod.animateHuman(v.mesh, 0, dt, true); continue; }
+      if (v.state === 'riding') {
+        const isPlay = v.mesh && v.mesh.userData && v.mesh.userData.playMode === 'playing';
+        Mod.animateHuman(v.mesh, isPlay ? 2.8 : 0, dt, !isPlay);
+        continue;
+      }
 
       if (v.state === 'sitting') {
         v.timer -= dt;
