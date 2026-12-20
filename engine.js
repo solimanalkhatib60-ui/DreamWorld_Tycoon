@@ -6,14 +6,17 @@
   const Mod = window.ParkModels;
 
   const LAND_EXPANSIONS = [
-    { level: 0, half: 20, sizeLabel: '40m × 40m',   price: 0,     unlockRating: 10 },
-    { level: 1, half: 28, sizeLabel: '56m × 56m',   price: 3500,  unlockRating: 50 },
-    { level: 2, half: 36, sizeLabel: '72m × 72m',   price: 7500,  unlockRating: 100 },
-    { level: 3, half: 44, sizeLabel: '88m × 88m',   price: 14000, unlockRating: 150 },
-    { level: 4, half: 52, sizeLabel: '104m × 104m', price: 24000, unlockRating: 200 },
-    { level: 5, half: 58, sizeLabel: '116m × 116m', price: 36000, unlockRating: 250 }
+    { level: 0, half: 26, sizeLabel: '52m × 52m',   price: 0,     unlockRating: 10 },
+    { level: 1, half: 36, sizeLabel: '72m × 72m',   price: 3500,  unlockRating: 50 },
+    { level: 2, half: 46, sizeLabel: '92m × 92m',   price: 7500,  unlockRating: 100 },
+    { level: 3, half: 56, sizeLabel: '112m × 112m', price: 14000, unlockRating: 150 },
+    { level: 4, half: 66, sizeLabel: '132m × 132m', price: 24000, unlockRating: 200 },
+    { level: 5, half: 76, sizeLabel: '152m × 152m', price: 36000, unlockRating: 250 }
   ];
-  let PARK_HALF = 20; // Starts small (40m x 40m) — expand by earning & buying land!
+  const BILLING_INTERVAL_SEC = 300; // 5 minutes between salary & upkeep charges
+  const CITY_AVENUE_Z = 86;
+  const CITY_SIDEWALK_Z = 78;
+  let PARK_HALF = 26; // Starts at 52m x 52m — expand up to 152m x 152m!
   const STORAGE_KEY = 'grand_vista_park_save_v1';
 
   // ---------- PERSISTENT PLAYER IDENTITY ----------
@@ -57,7 +60,7 @@
     isParkFull: false,
     ratingBreakdown: {},
     expansionLevel: 0,
-    parkHalf: 20,
+    parkHalf: 26,
     dailyIncome: { tickets: 0, rides: 0, food: 0, shops: 0 },
     dailyExpenses: { upkeep: 0, salaries: 0 },
     items: [], // { uid, id, x, z, rotY, level, priceOverride, isOpen, broken, wear, rating, ratingCount, revenue, totalGuests }
@@ -118,7 +121,7 @@
   sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 210;
-  const sc = 56;
+  const sc = 86;
   sunLight.shadow.camera.left = -sc;
   sunLight.shadow.camera.right = sc;
   sunLight.shadow.camera.top = sc;
@@ -405,9 +408,9 @@
   function buildEnvironment() {
     rebuildPlotGeometry(PARK_HALF);
 
-    // Continuous textured outer world terrain extending 420m x 420m seamlessly at y = -0.04
-    const outerMat = new THREE.MeshStandardMaterial({ map: Tex.grass(46), color: 0xdff2d8, roughness: 0.98, metalness: 0.0 });
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), outerMat);
+    // Continuous textured outer world terrain extending 680m x 680m seamlessly at y = -0.04
+    const outerMat = new THREE.MeshStandardMaterial({ map: Tex.grass(68), color: 0xdff2d8, roughness: 0.98, metalness: 0.0 });
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(680, 680), outerMat);
     outer.rotation.x = -Math.PI / 2;
     outer.position.y = -0.04;
     outer.receiveShadow = true;
@@ -416,40 +419,40 @@
     // Outer East-West Avenue Highway & Concrete Sidewalks right outside the max park south edge
     const roadMat = new THREE.MeshStandardMaterial({ map: Tex.asphalt(), roughness: 0.92 });
     const walkMat = new THREE.MeshStandardMaterial({ map: Tex.stonePath(), roughness: 0.88 });
-    const avenue = new THREE.Mesh(new THREE.PlaneGeometry(260, 12), roadMat);
+    const avenue = new THREE.Mesh(new THREE.PlaneGeometry(320, 12), roadMat);
     avenue.rotation.x = -Math.PI / 2;
-    avenue.position.set(0, -0.01, 66);
+    avenue.position.set(0, -0.01, CITY_AVENUE_Z);
     avenue.receiveShadow = true;
     scene.add(avenue);
 
-    [58.2, 73.8].forEach(zPos => {
-      const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(260, 3.6), walkMat);
+    [CITY_AVENUE_Z - 7.8, CITY_AVENUE_Z + 7.8].forEach(zPos => {
+      const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(320, 3.6), walkMat);
       sidewalk.rotation.x = -Math.PI / 2;
       sidewalk.position.set(0, -0.005, zPos);
       sidewalk.receiveShadow = true;
       scene.add(sidewalk);
     });
 
-    // Outer connector promenade linking the park apron seamlessly to the avenue
-    const connector = new THREE.Mesh(new THREE.PlaneGeometry(14, 42), walkMat);
+    // Outer connector promenade linking the park apron seamlessly to the avenue at every expansion level
+    const connector = new THREE.Mesh(new THREE.PlaneGeometry(14, 62), walkMat);
     connector.rotation.x = -Math.PI / 2;
-    connector.position.set(0, -0.015, 41);
+    connector.position.set(0, -0.015, 51);
     connector.receiveShadow = true;
     scene.add(connector);
 
     // Outer avenue street lamps (grounded firmly at y = 0)
-    for (let lx = -90; lx <= 90; lx += 20) {
+    for (let lx = -110; lx <= 110; lx += 22) {
       if (Math.abs(lx) < 10) continue;
       const lamp = Mod.buildModel('lamp_post');
-      lamp.position.set(lx, -0.02, 57.5);
+      lamp.position.set(lx, -0.02, CITY_AVENUE_Z - 8.4);
       scene.add(lamp);
     }
 
-    // Surrounding scenic rolling hills firmly anchored into ground (no floating!)
+    // Surrounding scenic rolling hills placed safely well outside the 152m x 152m expanded park & neighborhood
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.98 });
     const hillSpots = [
-      [-115, -108, 44, 18], [0, -132, 56, 22], [118, -102, 46, 19],
-      [-128, 12, 40, 16], [134, 22, 44, 18], [-98, 118, 38, 14], [104, 116, 40, 15]
+      [-165, -158, 48, 22], [0, -182, 62, 26], [172, -152, 50, 23],
+      [-186, 12, 44, 19], [198, 24, 46, 20], [-148, 168, 42, 16], [156, 166, 44, 17]
     ];
     hillSpots.forEach(([x, z, r, h]) => {
       const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hillMat);
@@ -459,20 +462,20 @@
       scene.add(hill);
     });
 
-    // Scenic distant lake with concrete shoreline bank (right side)
+    // Scenic distant lake with concrete shoreline bank (safely east of expanded park)
     const bank = new THREE.Mesh(
       new THREE.CircleGeometry(30.5, 36),
       new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.95 })
     );
     bank.rotation.x = -Math.PI / 2;
-    bank.position.set(92, -0.025, -24);
+    bank.position.set(132, -0.025, -30);
     scene.add(bank);
     const lake = new THREE.Mesh(
       new THREE.CircleGeometry(28.5, 36),
       new THREE.MeshStandardMaterial({ map: Tex.water(), roughness: 0.14, metalness: 0.18 })
     );
     lake.rotation.x = -Math.PI / 2;
-    lake.position.set(92, -0.01, -24);
+    lake.position.set(132, -0.01, -30);
     scene.add(lake);
 
     // Distant grounded neighborhood buildings / resort cottages beyond the avenue
@@ -502,28 +505,28 @@
 
     // Living Residential Neighborhood Streets & 12 Detailed Houses (with doors, windows, roofs & gardens)
     const houseDefs = [
-      // South residential street (facing North toward avenue sidewalk z=73.8)
-      { x: -56, z: 86, rotY: Math.PI, wall: '#fef3c7', roof: '#b91c1c' },
-      { x: -38, z: 86, rotY: Math.PI, wall: '#e0f2fe', roof: '#1e3a8a' },
-      { x: -20, z: 86, rotY: Math.PI, wall: '#fce7f3', roof: '#9d174d' },
-      { x: 20,  z: 86, rotY: Math.PI, wall: '#ffedd5', roof: '#c2410c' },
-      { x: 38,  z: 86, rotY: Math.PI, wall: '#f1f5f9', roof: '#0f766e' },
-      { x: 56,  z: 86, rotY: Math.PI, wall: '#fef9c3', roof: '#78350f' },
-      // West residential street (facing East toward park)
-      { x: -74, z: -20, rotY: Math.PI / 2, wall: '#f8fafc', roof: '#1e3a8a' },
-      { x: -74, z: 0,   rotY: Math.PI / 2, wall: '#ffedd5', roof: '#9a3412' },
-      { x: -74, z: 20,  rotY: Math.PI / 2, wall: '#dcfce7', roof: '#166534' },
-      { x: -74, z: 40,  rotY: Math.PI / 2, wall: '#fef3c7', roof: '#b45309' },
-      // East residential street (south of scenic lake, facing West toward park)
-      { x: 74,  z: 20,  rotY: -Math.PI / 2, wall: '#e0f2fe', roof: '#0369a1' },
-      { x: 74,  z: 40,  rotY: -Math.PI / 2, wall: '#fce7f3', roof: '#86198f' }
+      // South residential street (facing North toward avenue sidewalk z=93.8)
+      { x: -60, z: 106, rotY: Math.PI, wall: '#fef3c7', roof: '#b91c1c' },
+      { x: -40, z: 106, rotY: Math.PI, wall: '#e0f2fe', roof: '#1e3a8a' },
+      { x: -20, z: 106, rotY: Math.PI, wall: '#fce7f3', roof: '#9d174d' },
+      { x: 20,  z: 106, rotY: Math.PI, wall: '#ffedd5', roof: '#c2410c' },
+      { x: 40,  z: 106, rotY: Math.PI, wall: '#f1f5f9', roof: '#0f766e' },
+      { x: 60,  z: 106, rotY: Math.PI, wall: '#fef9c3', roof: '#78350f' },
+      // West residential street (safely west of expanded 152m park)
+      { x: -98, z: -24, rotY: Math.PI / 2, wall: '#f8fafc', roof: '#1e3a8a' },
+      { x: -98, z: 0,   rotY: Math.PI / 2, wall: '#ffedd5', roof: '#9a3412' },
+      { x: -98, z: 24,  rotY: Math.PI / 2, wall: '#dcfce7', roof: '#166534' },
+      { x: -98, z: 48,  rotY: Math.PI / 2, wall: '#fef3c7', roof: '#b45309' },
+      // East residential street (south of scenic lake, east of expanded park)
+      { x: 98,  z: 24,  rotY: -Math.PI / 2, wall: '#e0f2fe', roof: '#0369a1' },
+      { x: 98,  z: 48,  rotY: -Math.PI / 2, wall: '#fce7f3', roof: '#86198f' }
     ];
 
     // Neighborhood connector sidewalks linking West & East streets straight to the main boulevard
-    [-64, 64].forEach(sx => {
-      const sw = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 96), walkMat);
+    [-86, 86].forEach(sx => {
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 128), walkMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.position.set(sx, -0.008, 18);
+      sw.position.set(sx, -0.008, 22);
       sw.receiveShadow = true;
       scene.add(sw);
     });
@@ -607,22 +610,25 @@
         doorZ,
         doorPivot,
         doorOpenTimer: 0,
-        sidewalkX: Math.abs(hd.x) > 65 ? (hd.x > 0 ? 64 : -64) : hd.x,
-        sidewalkZ: 60,
+        sidewalkX: Math.abs(hd.x) > 88 ? (hd.x > 0 ? 86 : -86) : hd.x,
+        sidewalkZ: CITY_SIDEWALK_Z,
         nextDepartAt: (hIdx % 4) * 2.2 + Math.random() * 1.5,
         departCooldown: 9 + (hIdx % 5) * 2.5
       });
     });
 
     // Outer lush forest planted FIRMLY into ground (y = -0.04 so trunk never floats!)
-    for (let i = 0; i < 54; i++) {
-      const ang = (i / 54) * Math.PI * 2;
-      const dist = 62 + (i % 4) * 9;
+    for (let i = 0; i < 72; i++) {
+      const ang = (i / 72) * Math.PI * 2;
+      const dist = 104 + (i % 4) * 10;
       const tx = Math.cos(ang) * dist;
       const tz = Math.sin(ang) * dist;
-      if (tx > 58 && tz < 10 && tz > -58) continue;
-      if (tz > 54 && tz < 78) continue;
-      if (Math.abs(tx) < 12 && tz > 45 && tz < 85) continue;
+      // Keep park plot, avenue, lake & hills clear of overlapping trees
+      if (Math.abs(tx) < 92 && Math.abs(tz) < 92) continue;
+      if (tz > CITY_AVENUE_Z - 14 && tz < CITY_AVENUE_Z + 14) continue;
+      if (Math.abs(tx) < 14 && tz > 65 && tz < 120) continue;
+      if (Math.hypot(tx - 132, tz + 30) < 38) continue;
+      if (hillSpots.some(([hx, hz, hr]) => Math.hypot(tx - hx, tz - hz) < hr * 1.15)) continue;
       const tree = Mod.buildModel(i % 3 === 0 ? 'tree_palm' : 'tree_oak');
       tree.position.set(tx, -0.04, tz);
       tree.scale.setScalar(1.0 + (i % 3) * 0.25);
@@ -934,11 +940,12 @@
     const hw = (def.size[0] * cos + def.size[1] * sin) / 2;
     const hd = (def.size[0] * sin + def.size[1] * cos) / 2;
 
-    if (x - hw < -PARK_HALF + 0.5 || x + hw > PARK_HALF - 0.5 || z - hd < -PARK_HALF + 0.5 || z + hd > PARK_HALF - 0.5) {
+    if (x - hw < -PARK_HALF + 0.25 || x + hw > PARK_HALF - 0.25 || z - hd < -PARK_HALF + 0.25 || z + hd > PARK_HALF - 0.25) {
       return false;
     }
 
-    // Paths can sit near non-path items cleanly; check overlaps strictly for buildings
+    // Allow placing rides & buildings snugly beside paths without false overlap blocking
+    const isSmallProp = (d) => d.type === 'bench' || d.type === 'trash' || d.id === 'lamp_post' || d.id === 'flower_bed';
     for (const it of state.items) {
       if (it.uid === ignoreUid) continue;
       const other = Cat.getItem(it.id);
@@ -951,7 +958,9 @@
       const ohw = (other.size[0] * oc + other.size[1] * os) / 2;
       const ohd = (other.size[0] * os + other.size[1] * oc) / 2;
 
-      const gap = (def.type === 'path' && other.type === 'path') ? -0.15 : 0.15;
+      let gap = 0.08;
+      if (def.type === 'path' && other.type === 'path') gap = -0.15;
+      else if (isSmallProp(def) || isSmallProp(other)) gap = -0.05;
       if (Math.abs(x - it.x) < (hw + ohw + gap) && Math.abs(z - it.z) < (hd + ohd + gap)) {
         return false;
       }
@@ -969,20 +978,25 @@
     document.getElementById('build-drawer').classList.remove('show');
 
     const mesh = Mod.buildModel(itemDef.model);
-    mesh.position.set(
-      movingItem ? movingItem.x : playerState.x,
-      0.08,
-      movingItem ? movingItem.z : playerState.z - 5
-    );
+    const spawnX = movingItem ? movingItem.x : Math.max(-PARK_HALF + 4, Math.min(PARK_HALF - 4, playerState.x));
+    const spawnZ = movingItem ? movingItem.z : Math.max(-PARK_HALF + 4, Math.min(PARK_HALF - 4, playerState.z - 6));
+    mesh.position.set(spawnX, 0.08, spawnZ);
     mesh.rotation.y = movingItem ? (movingItem.rotY || 0) : 0;
 
-    // Tint ring indicating valid (green) or blocked (red)
+    // Flat rectangular footprint pad + ring tinted green (valid) or red (blocked)
+    const footGeo = new THREE.PlaneGeometry(itemDef.size[0], itemDef.size[1]);
+    const footMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.32, depthWrite: false });
+    const footprint = new THREE.Mesh(footGeo, footMat);
+    footprint.rotation.x = -Math.PI / 2;
+    footprint.position.y = 0.14;
+    mesh.add(footprint);
+
     const ringGeo = new THREE.RingGeometry(
-      Math.max(itemDef.size[0], itemDef.size[1]) * 0.45,
-      Math.max(itemDef.size[0], itemDef.size[1]) * 0.56,
+      Math.max(itemDef.size[0], itemDef.size[1]) * 0.46,
+      Math.max(itemDef.size[0], itemDef.size[1]) * 0.55,
       32
     );
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.78 });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.18;
@@ -993,6 +1007,7 @@
       itemDef,
       mesh,
       ring,
+      footprint,
       rotY: mesh.rotation.y,
       valid: true,
       movingUid: movingItem ? movingItem.uid : null
@@ -1013,7 +1028,9 @@
     const valid = isPlacementValid(preview.itemDef, x, z, preview.rotY, preview.movingUid);
     const canAfford = preview.movingUid ? true : (state.money >= preview.itemDef.price);
     preview.valid = valid && canAfford;
-    preview.ring.material.color.setHex(preview.valid ? 0x10b981 : 0xef4444);
+    const previewHex = preview.valid ? 0x10b981 : 0xef4444;
+    preview.ring.material.color.setHex(previewHex);
+    if (preview.footprint) preview.footprint.material.color.setHex(previewHex);
     document.getElementById('btn-place').disabled = !preview.valid;
   }
 
@@ -1592,8 +1609,8 @@
       v.commuteWaypoints = [
         { x: home.doorX, z: home.doorZ },
         { x: home.sidewalkX, z: home.doorZ },
-        { x: home.sidewalkX, z: 60 },
-        { x: 0, z: 60 },
+        { x: home.sidewalkX, z: CITY_SIDEWALK_Z },
+        { x: 0, z: CITY_SIDEWALK_Z },
         { x: gateEntry.x, z: gateEntry.z }
       ];
       v.targetX = v.commuteWaypoints[0].x;
@@ -2252,6 +2269,17 @@
         v.mesh.position.set(v.x, 0, v.z);
         v.mesh.rotation.y = Math.atan2(mx, mz);
         Mod.animateHuman(v.mesh, v.speed, dt, false);
+        // Stuck detector for wandering visitors so nobody freezes against a building
+        if (v.state === 'wandering') {
+          const moved = Math.hypot(v.x - (v._lastX ?? v.x), v.z - (v._lastZ ?? v.z));
+          v._lastX = v.x;
+          v._lastZ = v.z;
+          v._stuckTime = moved < 0.015 ? (v._stuckTime || 0) + dt : 0;
+          if (v._stuckTime > 4.0) {
+            v._stuckTime = 0;
+            chooseNextVisitorGoal(v);
+          }
+        }
       } else {
         Mod.animateHuman(v.mesh, 0, dt, false);
 
@@ -2274,6 +2302,19 @@
                 showToast('PARK FULL – PLEASE WAIT');
                 syncParkToServer();
               }
+            } else if (v.homeRef) {
+              // Park is closed or full: politely turn around and return home instead of waiting forever
+              const h = v.homeRef;
+              v.state = 'returning_home';
+              v.homeWaypoints = [
+                { x: 0, z: CITY_SIDEWALK_Z },
+                { x: h.sidewalkX, z: CITY_SIDEWALK_Z },
+                { x: h.sidewalkX, z: h.doorZ },
+                { x: h.doorX, z: h.doorZ },
+                { x: h.insideX, z: h.insideZ }
+              ];
+              v.targetX = v.homeWaypoints[0].x;
+              v.targetZ = v.homeWaypoints[0].z;
             }
           }
           continue;
@@ -2284,8 +2325,8 @@
             v.state = 'returning_home';
             const h = v.homeRef;
             v.homeWaypoints = [
-              { x: 0, z: 60 },
-              { x: h.sidewalkX, z: 60 },
+              { x: 0, z: CITY_SIDEWALK_Z },
+              { x: h.sidewalkX, z: CITY_SIDEWALK_Z },
               { x: h.sidewalkX, z: h.doorZ },
               { x: h.doorX, z: h.doorZ },
               { x: h.insideX, z: h.insideZ }
@@ -2896,7 +2937,7 @@
     // Pause economic billing & upkeep completely when park simulation is paused
     if (isPaused) return;
     dayTick += dt;
-    if (dayTick >= 45) {
+    if (dayTick >= BILLING_INTERVAL_SEC) {
       dayTick = 0;
       state.day += 1;
       const upkeep = state.items.reduce((sum, i) => sum + (Cat.getItem(i.id)?.upkeep || 0), 0);
@@ -3039,7 +3080,7 @@
     if (data.worldPosition) { entry.offset = { x: -localOffset.x, z: -localOffset.z }; entry.worldPosition = true; }
     else entry.offset = { x: (Number(data.plotX ?? (member && member.plotX)) || 0) - localOffset.x, z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - localOffset.z };
     entry.pos = data.pos || entry.pos;
-    entry.driving = !!data.driving;
+    entry.driving = Boolean(data.driving ?? (data.pos && data.pos.driving));
     entry.mesh.visible = samePark && !entry.driving;
     if (entry.car) entry.car.visible = samePark && entry.driving;
   }
@@ -3053,6 +3094,7 @@
       parkStatus: state.isOpen ? 'open' : 'closed',
       entranceFee: state.entranceFee,
       day: state.day,
+      dayTick: Math.round(dayTick),
       rating: state.rating,
       ratingScore: state.ratingScore || 10,
       lastMilestone: state.lastMilestone || 0,
@@ -3170,6 +3212,7 @@
         state.parkStatus = state.isOpen ? 'open' : 'closed';
         state.entranceFee = Number.isFinite(Number(p.entranceFee)) ? Number(p.entranceFee) : 15;
         state.day = p.day || 1;
+        dayTick = Number.isFinite(Number(p.dayTick)) ? Math.max(0, Math.min(BILLING_INTERVAL_SEC - 1, Number(p.dayTick))) : 0;
         state.rating = p.rating || 0;
         state.ratingScore = p.ratingScore || 0;
         state.expansionLevel = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(p.expansionLevel) || 0));
@@ -3288,7 +3331,7 @@
       row.innerHTML = `
         <div>
           <strong>${et.icon} ${et.label}</strong> (${count} hired)
-          <div style="font-size:12px;color:#94a3b8;">${et.desc} • Salary: ${et.salary}/day</div>
+          <div style="font-size:12px;color:#94a3b8;">${et.desc} • Salary: ${et.salary}/5 min</div>
         </div>
       `;
       const btn = document.createElement('button');
