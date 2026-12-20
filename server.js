@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261220r2',
+    buildVersion: '20261220r3',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -397,6 +397,7 @@ io.on('connection', (socket) => {
       plotSlots: {},
       createdAt: Date.now()
     };
+    ensureRoomPlotSlot(room, p.playerId);
     rooms.set(code, room);
     persistRoom(room);
     p.roomCode = code;
@@ -436,10 +437,33 @@ io.on('connection', (socket) => {
     if (typeof cb === 'function') {
       cb({ ok: true, room: summary, playerId: p.playerId });
     }
+    const joinOffset = getPlayerPlotOffset(p, room);
+    const joinWorldPos = {
+      ...p.pos,
+      x: (Number(p.pos.x) || 0) + joinOffset.x,
+      z: (Number(p.pos.z) || 0) + joinOffset.z,
+      driving: Boolean(p.pos.driving)
+    };
     for (const memberId of room.members) {
       if (memberId === p.playerId) continue;
       const online = players.get(memberId);
-      if (online) { const onlineOffset = getPlayerPlotOffset(online, room); socket.emit('player:moved', { playerId: online.playerId, name: online.name, shirtColor: online.shirtColor, visitingParkOwnerId: online.visitingParkOwnerId, worldPosition: true, pos: { ...online.pos, x: online.pos.x + onlineOffset.x, z: online.pos.z + onlineOffset.z } }); }
+      if (online) {
+        const onlineOffset = getPlayerPlotOffset(online, room);
+        socket.emit('player:moved', {
+          playerId: online.playerId,
+          name: online.name,
+          shirtColor: online.shirtColor,
+          visitingParkOwnerId: online.visitingParkOwnerId,
+          worldPosition: true,
+          driving: Boolean(online.pos.driving),
+          pos: {
+            ...online.pos,
+            x: (Number(online.pos.x) || 0) + onlineOffset.x,
+            z: (Number(online.pos.z) || 0) + onlineOffset.z,
+            driving: Boolean(online.pos.driving)
+          }
+        });
+      }
     }
     socket.to(code).emit('room:playerJoined', {
       player: {
@@ -447,9 +471,24 @@ io.on('connection', (socket) => {
         name: p.name,
         shirtColor: p.shirtColor,
         parkName: p.parkName,
-        visitingParkOwnerId: p.visitingParkOwnerId
+        visitingParkOwnerId: p.visitingParkOwnerId,
+        plotX: joinOffset.x,
+        plotZ: joinOffset.z,
+        worldPosition: true,
+        driving: Boolean(p.pos.driving),
+        pos: joinWorldPos
       },
       room: summary
+    });
+    // Also immediately emit player:moved so existing members spawn the joiner's full 3D character right away
+    socket.to(code).emit('player:moved', {
+      playerId: p.playerId,
+      name: p.name,
+      shirtColor: p.shirtColor,
+      visitingParkOwnerId: p.visitingParkOwnerId,
+      worldPosition: true,
+      driving: Boolean(p.pos.driving),
+      pos: joinWorldPos
     });
   });
 
@@ -764,7 +803,11 @@ io.on('connection', (socket) => {
 
     // Remove only the live socket; park and room membership remain saved.
     players.delete(p.playerId);
-    if (savedRoom) io.to(savedRoom.code).emit('room:updated', { room: getRoomSummary(savedRoom) });
+    if (savedRoom) {
+      const updatedSummary = getRoomSummary(savedRoom);
+      io.to(savedRoom.code).emit('room:playerLeft', { playerId: p.playerId, room: updatedSummary });
+      io.to(savedRoom.code).emit('room:updated', { room: updatedSummary });
+    }
   });
 });
 
