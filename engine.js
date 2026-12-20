@@ -901,11 +901,19 @@
   let customizingControls = false;
 
   function resetJoy() {
+    const prevId = joy.id;
     joy.active = false;
     joy.id = null;
     joy.dx = 0;
     joy.dy = 0;
     if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+    if (joyZone && prevId !== null && typeof prevId === 'number') {
+      try {
+        if (!joyZone.hasPointerCapture || joyZone.hasPointerCapture(prevId)) {
+          joyZone.releasePointerCapture(prevId);
+        }
+      } catch (_e) {}
+    }
   }
 
   function updateJoyFromClient(clientX, clientY) {
@@ -929,8 +937,11 @@
   if (joyZone) {
     joyZone.addEventListener('pointerdown', e => {
       if (customizingControls) return;
-      if (joy.active && joy.id !== null && joy.id !== e.pointerId) return;
+      e.preventDefault();
       e.stopPropagation();
+      // Always allow a fresh touch on the joystick zone to take control cleanly
+      // so a missed pointerup/lost capture can NEVER permanently lock movement.
+      if (joy.active && joy.id !== null && joy.id !== e.pointerId) resetJoy();
       joy.active = true;
       joy.id = e.pointerId;
       try { joyZone.setPointerCapture(e.pointerId); } catch (_e) {}
@@ -938,13 +949,19 @@
     });
     joyZone.addEventListener('pointermove', e => {
       if (customizingControls || !joy.active || e.pointerId !== joy.id) return;
+      e.preventDefault();
       e.stopPropagation();
       updateJoyFromClient(e.clientX, e.clientY);
     });
     joyZone.addEventListener('pointerup', e => {
       if (e.pointerId === joy.id) resetJoy();
     });
-    joyZone.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
+    joyZone.addEventListener('pointercancel', e => {
+      if (e.pointerId === joy.id) resetJoy();
+    });
+    joyZone.addEventListener('lostpointercapture', e => {
+      if (joy.active && e.pointerId === joy.id) resetJoy();
+    });
     // Touch fallback ONLY when PointerEvent is unavailable — prevents overwriting joy.id on Android/iOS!
     if (!window.PointerEvent) {
       joyZone.addEventListener('touchstart', e => {
@@ -978,6 +995,8 @@
     if (joy.active && e.pointerId === joy.id) resetJoy();
   });
   window.addEventListener('pointercancel', e => { if (joy.active && e.pointerId === joy.id) resetJoy(); });
+  window.addEventListener('blur', () => { if (joy.active) resetJoy(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && joy.active) resetJoy(); });
 
   // Tap toast to dismiss immediately
   const toastEl = document.getElementById('toast');
@@ -3985,7 +4004,7 @@
 
     // Jump physics (works independently on both devices, desktop Spacebar & mobile JUMP button)
     if (!playerRideSession && !state.driving) {
-      if (keys['Space'] && playerState.grounded) {
+      if (typeof keys !== 'undefined' && keys['Space'] && playerState.grounded) {
         playerState.vy = 8.4;
         playerState.grounded = false;
       }
