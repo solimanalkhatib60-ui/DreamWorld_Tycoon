@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Grand Vista Park Tycoon 3D</title>
-  <link rel="stylesheet" href="style.css?v=20261220r8" />
+  <link rel="stylesheet" href="style.css?v=20261220r10" />
 </head>
 <body>
     <canvas id="game-canvas"></canvas>
@@ -32,17 +32,27 @@
       </div>
 
       <div id="pregame-start-actions" style="display:none;">
-        <button type="button" id="btn-pregame-play" class="pregame-btn ready" disabled>▶ PLAY</button>
+        <div class="menu-btn-stack">
+          <button type="button" id="btn-pregame-play" class="pregame-btn ready" disabled>▶ CONTINUE</button>
+          <div class="menu-btn-row">
+            <button type="button" id="btn-menu-new-game" class="pregame-btn primary">✨ NEW GAME</button>
+            <button type="button" id="btn-menu-create-park" class="pregame-btn secondary">🏗️ CREATE PARK</button>
+          </div>
+          <div class="menu-btn-row">
+            <button type="button" id="btn-menu-saves" class="pregame-btn secondary">💾 MY SAVED GAMES</button>
+            <button type="button" id="btn-menu-settings" class="pregame-btn secondary">⚙️ SETTINGS</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- TOP HUD -->
   <div id="hud-top">
-    <div class="hud-group">
-      <div class="stat-pill money" id="hud-money">💰 10,000</div>
+    <div class="hud-group hud-stats-group">
+      <div class="stat-pill money money-primary" id="hud-money" aria-label="Park Money">💰 $10,000</div>
       <div class="stat-pill" id="hud-visitors">👥 0</div>
-      <div class="stat-pill" id="hud-rating">⭐ 0.0</div>
+      <div class="stat-pill" id="hud-rating">⭐ 0</div>
       <div class="stat-pill" id="hud-time">☀️ Day 1</div>
     </div>
 
@@ -50,6 +60,7 @@
       <button class="hud-btn closed" id="btn-park-toggle">CLOSED</button>
       <button class="hud-btn" id="btn-manage">📊 Manage</button>
       <button class="hud-btn" id="btn-staff">👷 Staff</button>
+      <button class="hud-btn" id="btn-compete">🏆 Compete</button>
       <button class="hud-btn primary" id="btn-multi">🌐 Online</button>
       <button class="hud-btn" id="btn-save">💾 Save</button>
       <button class="hud-btn" id="btn-audio-toggle" title="Mute / Unmute Audio">🔊</button>
@@ -89,8 +100,12 @@
   </div>
 
     <button id="btn-exit-ride" class="act-btn cancel" style="display:none;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:45;padding:14px 26px;font-size:16px;box-shadow:0 10px 26px rgba(0,0,0,0.45);">🚪 EXIT RIDE</button>
-  <button id="btn-jump" class="act-btn" style="position:fixed;right:14px;bottom:140px;z-index:46;padding:13px 18px;background:#2563eb;color:#fff;border-radius:14px;font-weight:800;">⬆️ JUMP</button>
-  <button id="btn-drive-toggle" class="act-btn" style="position:fixed;right:14px;bottom:82px;z-index:46;padding:13px 18px;background:#0f766e;color:#fff;border-radius:14px;font-weight:800;">🚗 DRIVE</button>
+  <div id="gameplay-actions">
+    <button id="btn-talk-visitor" class="act-btn action-pill talk" style="display:none;">💬 TALK</button>
+    <button id="btn-garage" class="act-btn action-pill garage">🏎️ GARAGE</button>
+    <button id="btn-jump" class="act-btn action-pill jump">⬆️ JUMP</button>
+    <button id="btn-drive-toggle" class="act-btn action-pill drive">🚗 VEHICLE</button>
+  </div>
 
   <!-- LARGE BUILD BUTTON -->
   <button id="build-fab">🏗️ BUILD</button>
@@ -342,6 +357,103 @@
     </div>
   </div>
 
+
+  <!-- CREATE NEW PARK / NEW GAME MODAL -->
+  <div class="modal-backdrop" id="modal-new-park">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>✨ Create New Park</h2>
+        <button class="mini-btn" data-close="modal-new-park">✕</button>
+      </div>
+      <div class="panel-box">
+        <div class="label">Park Name</div>
+        <input class="input-field" id="new-park-name" maxlength="36" placeholder="Starlight Adventure Park" />
+      </div>
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">Map Theme &amp; Location</div>
+        <select class="input-field" id="new-park-map">
+          <option value="sunny">☀️ Sunny Meadow (Classic Green Valley)</option>
+          <option value="coastal">🌊 Coastal Breeze (Bright Seaside Resort)</option>
+          <option value="desert">🏜️ Desert Oasis (Golden Sunset Dunes)</option>
+          <option value="alpine">⛰️ Alpine Valley (Cool Mountain Air)</option>
+        </select>
+      </div>
+      <div class="panel-box" style="margin-top:10px;">
+        <div class="label">Starting Budget</div>
+        <select class="input-field" id="new-park-budget">
+          <option value="10000">$10,000 — Standard Challenge</option>
+          <option value="25000">$25,000 — Builder Start</option>
+          <option value="50000">$50,000 — Tycoon Start</option>
+          <option value="100000">$100,000 — Sandbox Resort</option>
+        </select>
+      </div>
+      <button type="button" class="pregame-btn ready" id="btn-confirm-new-park" style="margin-top:14px;">🚀 Start New Park</button>
+    </div>
+  </div>
+
+  <!-- MY SAVED GAMES MODAL -->
+  <div class="modal-backdrop" id="modal-saves">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>💾 My Saved Games</h2>
+        <button class="mini-btn" data-close="modal-saves">✕</button>
+      </div>
+      <div id="saves-list" style="display:grid;gap:10px;max-height:52vh;overflow:auto;"></div>
+      <button type="button" class="act-btn place" id="btn-saves-create-new" style="margin-top:12px;width:100%;">➕ Create New Independent Park</button>
+    </div>
+  </div>
+
+  <!-- AI COMPETITION & LEADERBOARD MODAL -->
+  <div class="modal-backdrop" id="modal-compete">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>🏆 Park Competition &amp; Leaderboard</h2>
+        <button class="mini-btn" data-close="modal-compete">✕</button>
+      </div>
+      <div class="panel-box" id="compete-week-info" style="margin-bottom:10px;font-size:13px;color:#fde047;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="mini-btn blue" data-lb-sort="score">Overall</button>
+        <button class="mini-btn" data-lb-sort="visitors">Visitors</button>
+        <button class="mini-btn" data-lb-sort="profit">Profit</button>
+        <button class="mini-btn" data-lb-sort="rating">Satisfaction</button>
+      </div>
+      <div id="compete-leaderboard" style="display:grid;gap:8px;"></div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label" style="margin-bottom:6px;">🎖️ Trophies &amp; Achievements</div>
+        <div id="compete-achievements" style="display:grid;gap:6px;font-size:13px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VISITOR INTERACTION & PERSUASION MODAL -->
+  <div class="modal-backdrop" id="modal-visitor-talk">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>💬 Talk to Visitor</h2>
+        <button class="mini-btn" data-close="modal-visitor-talk">✕</button>
+      </div>
+      <div class="panel-box" id="visitor-talk-profile"></div>
+      <div class="panel-box" id="visitor-talk-response" style="margin-top:10px;font-size:14px;line-height:1.5;color:#e2e8f0;"></div>
+      <div id="visitor-talk-options" style="display:grid;gap:8px;margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <!-- VEHICLE GARAGE & CUSTOMIZATION MODAL -->
+  <div class="modal-backdrop" id="modal-garage">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>🏎️ Vehicle Garage &amp; Customization</h2>
+        <button class="mini-btn" data-close="modal-garage">✕</button>
+      </div>
+      <div class="label" style="margin-bottom:6px;">Choose Your Vehicle</div>
+      <div id="garage-vehicles" style="display:grid;gap:8px;"></div>
+      <div class="panel-box" style="margin-top:12px;">
+        <div class="label" style="margin-bottom:8px;">Vehicle Paint Color</div>
+        <div id="garage-colors" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- LIBRARIES & GAME MODULES (Multi-CDN Three.js Fallback + Safe Boot) -->
   <script>
     window.addEventListener('error', function (e) {
@@ -399,20 +511,20 @@
       // Load Socket.IO first. The game engine calls io() during startup,
       // so loading this script in parallel can create a false offline state.
       loadScript('/socket.io/socket.io.js', function () {
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r8', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r8', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r8', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r8');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r10', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r10', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r10', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r10');
             });
           });
         });
       }, function () {
         // Keep the single-player game available if the multiplayer endpoint
         // is unavailable; the Online panel will show the connection problem.
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r8', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r8', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r8', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r8');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r10', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r10', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r10', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r10');
             });
           });
         });
