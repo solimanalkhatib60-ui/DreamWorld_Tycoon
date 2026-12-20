@@ -914,17 +914,17 @@ window.ParkModels = (function () {
         return m;
       }
       case 'pendulum_ride': {
-        const base = addMesh(group, new THREE.CylinderGeometry(4.6, 5.0, 0.4, 24), std(0x334155, 0.65, 0.2), 0, 0.2, 0);
+        const base = addMesh(g, new THREE.CylinderGeometry(4.6, 5.0, 0.4, 24), std(0x334155, 0.65, 0.2), 0, 0.2, 0);
         // 4 A-frame support legs
         const legMat = std(0x475569, 0.4, 0.55);
         [[-3.2, -2.8], [3.2, -2.8], [-3.2, 2.8], [3.2, 2.8]].forEach(([lx, lz]) => {
-          const leg = addMesh(group, new THREE.CylinderGeometry(0.28, 0.36, 10.6, 8), legMat, lx * 0.52, 5.1, lz * 0.52);
+          const leg = addMesh(g, new THREE.CylinderGeometry(0.28, 0.36, 10.6, 8), legMat, lx * 0.52, 5.1, lz * 0.52);
           leg.rotation.z = lx > 0 ? 0.32 : -0.32;
           leg.rotation.x = lz > 0 ? -0.28 : 0.28;
         });
         const pivot = new THREE.Group();
         pivot.position.set(0, 9.6, 0);
-        group.add(pivot);
+        g.add(pivot);
         addMesh(pivot, new THREE.CylinderGeometry(0.26, 0.26, 7.2, 10), std(0xe11d48, 0.3, 0.5), 0, -3.6, 0);
         const gondola = new THREE.Group();
         gondola.position.set(0, -7.2, 0);
@@ -939,7 +939,7 @@ window.ParkModels = (function () {
           gondola.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'pendulum', pivot, gondola, t: 0, seats };
+        Object.assign(anim, { type: 'pendulum', pivot, gondola, t: 0, seats });
         break;
       }
       case 'mini_train':
@@ -954,7 +954,7 @@ window.ParkModels = (function () {
           pts.push(new THREE.Vector3(Math.cos(a) * rx, 0.14, Math.sin(a) * rz));
         }
         const curve = new THREE.CatmullRomCurve3(pts, true);
-        addMesh(group, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
+        addMesh(g, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
         const cars = [];
         const seats = [];
         const numCars = isKid ? 3 : 4;
@@ -963,7 +963,7 @@ window.ParkModels = (function () {
           const car = new THREE.Group();
           addMesh(car, new THREE.BoxGeometry(0.95, i === 0 ? 1.1 : 0.72, 1.5), std(colors[i % colors.length], 0.45, 0.2), 0, 0.55, 0);
           if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), std(0x1f2937, 0.5, 0.5), 0, 1.25, 0.45);
-          group.add(car);
+          g.add(car);
           cars.push(car);
           for (let k = 0; k < 2; k++) {
             const s = new THREE.Group();
@@ -972,20 +972,20 @@ window.ParkModels = (function () {
             seats.push(s);
           }
         }
-        group.userData.anim = { type: 'train', curve, cars, t: 0, speed: isKid ? 0.11 : 0.14, seats };
+        Object.assign(anim, { type: 'train', curve, cars, t: 0, speed: isKid ? 0.11 : 0.14, seats });
         break;
       }
       case 'playground': {
-        addMesh(group, new THREE.BoxGeometry(7.2, 0.16, 6.2), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
-        addMesh(group, new THREE.BoxGeometry(2.2, 2.2, 2.2), std(0xd97706, 0.75, 0.05), -1.6, 1.18, -0.8);
-        addMesh(group, new THREE.ConeGeometry(1.9, 1.5, 4), std(0xdc2626, 0.65, 0), -1.6, 3.0, -0.8, 0, Math.PI / 4, 0);
+        addMesh(g, new THREE.BoxGeometry(7.2, 0.16, 6.2), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
+        addMesh(g, new THREE.BoxGeometry(2.2, 2.2, 2.2), std(0xd97706, 0.75, 0.05), -1.6, 1.18, -0.8);
+        addMesh(g, new THREE.ConeGeometry(1.9, 1.5, 4), std(0xdc2626, 0.65, 0), -1.6, 3.0, -0.8, 0, Math.PI / 4, 0);
         // Slide
-        const sl = addMesh(group, new THREE.BoxGeometry(0.85, 0.14, 2.8), std(0x0ea5e9, 0.28, 0.1), -1.6, 1.0, 1.2);
+        const sl = addMesh(g, new THREE.BoxGeometry(0.85, 0.14, 2.8), std(0x0ea5e9, 0.28, 0.1), -1.6, 1.0, 1.2);
         sl.rotation.x = 0.52;
         // Spinning merry-go-round platform with seats
         const spinner = new THREE.Group();
         spinner.position.set(1.9, 0.18, 0.5);
-        group.add(spinner);
+        g.add(spinner);
         addMesh(spinner, new THREE.CylinderGeometry(1.5, 1.5, 0.18, 16), std(0x10b981, 0.4, 0.2), 0, 0.1, 0);
         const seats = [];
         for (let i = 0; i < 6; i++) {
@@ -995,7 +995,7 @@ window.ParkModels = (function () {
           spinner.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'playground', spinner, seats };
+        Object.assign(anim, { type: 'playground', spinner, seats });
         break;
       }
       case 'haunted_house':
@@ -1013,23 +1013,313 @@ window.ParkModels = (function () {
           motion_simulator: { w: 7.2, h: 4.8, d: 6.4, wall: 0x0f766e, roof: 0x134e4a, glow: 0x34d399 }
         };
         const th = themes[modelId];
-        addMesh(group, new THREE.BoxGeometry(th.w, th.h, th.d), std(th.wall, 0.55, 0.25), 0, th.h / 2, 0);
-        addMesh(group, new THREE.ConeGeometry(th.w * 0.58, 2.1, 4), std(th.roof, 0.65, 0.15), 0, th.h + 1.0, 0, 0, Math.PI / 4, 0);
+        addMesh(g, new THREE.BoxGeometry(th.w, th.h, th.d), std(th.wall, 0.55, 0.25), 0, th.h / 2, 0);
+        addMesh(g, new THREE.ConeGeometry(th.w * 0.58, 2.1, 4), std(th.roof, 0.65, 0.15), 0, th.h + 1.0, 0, 0, Math.PI / 4, 0);
         // Illuminated marquee beacon that rotates/pulses when boarded!
         const beacon = new THREE.Group();
         beacon.position.set(0, th.h + 1.2, th.d * 0.35);
-        group.add(beacon);
+        g.add(beacon);
         addMesh(beacon, new THREE.OctahedronGeometry(0.65, 0), std(th.glow, 0.2, 0.4, th.glow, 0.9), 0, 0, 0);
         // Front entrance arch
-        addMesh(group, new THREE.BoxGeometry(2.6, 2.6, 0.5), std(0x0f172a, 0.5, 0.3), 0, 1.3, th.d / 2 + 0.1);
+        addMesh(g, new THREE.BoxGeometry(2.6, 2.6, 0.5), std(0x0f172a, 0.5, 0.3), 0, 1.3, th.d / 2 + 0.1);
         const seats = [];
         for (let i = 0; i < 8; i++) {
           const s = new THREE.Group();
           s.position.set(-1.4 + (i % 4) * 0.95, 0.4, th.d * 0.28 + Math.floor(i / 4) * 0.65);
-          group.add(s);
+          g.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'dark_attraction', beacon, t: 0, seats };
+        Object.assign(anim, { type: 'dark_attraction', beacon, t: 0, seats });
+        break;
+      }
+      case 'pirate_ship': {
+        addMesh(g, new THREE.BoxGeometry(10.6, 0.35, 6.6), std(0x475569, 0.85, 0.1), 0, 0.175, 0);
+        const legMat = std(0x78350f, 0.65, 0.15);
+        [[-2.2, -2.5], [2.2, -2.5], [-2.2, 2.5], [2.2, 2.5]].forEach(([lx, lz]) => {
+          const leg = addMesh(g, new THREE.CylinderGeometry(0.22, 0.3, 8.8, 8), legMat, lx * 0.45, 4.1, lz);
+          leg.rotation.z = lx > 0 ? 0.36 : -0.36;
+        });
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 7.6, 0);
+        g.add(pivot);
+        addMesh(pivot, new THREE.CylinderGeometry(0.18, 0.18, 5.6, 8), std(0x94a3b8, 0.35, 0.6), 0, 0, 0, Math.PI / 2, 0, 0);
+        // Suspension arms
+        [-1.8, 1.8].forEach(az => addMesh(pivot, new THREE.CylinderGeometry(0.12, 0.12, 5.2, 8), std(0xd97706, 0.4, 0.4), 0, -2.6, az));
+        const ship = new THREE.Group();
+        ship.position.set(0, -5.2, 0);
+        pivot.add(ship);
+        // Hull
+        addMesh(ship, new THREE.BoxGeometry(7.2, 1.15, 2.2), std(0x92400e, 0.65, 0.1), 0, 0.4, 0);
+        addMesh(ship, new THREE.ConeGeometry(1.45, 2.2, 4), std(0x78350f, 0.65, 0.1), -4.5, 0.75, 0, 0, Math.PI / 4, Math.PI / 2);
+        addMesh(ship, new THREE.ConeGeometry(1.45, 2.2, 4), std(0x78350f, 0.65, 0.1), 4.5, 0.75, 0, 0, Math.PI / 4, -Math.PI / 2);
+        // Center mast & billowing sail
+        addMesh(ship, new THREE.CylinderGeometry(0.11, 0.14, 3.8, 8), std(0x451a03, 0.7, 0.1), 0, 2.3, 0);
+        addMesh(ship, new THREE.BoxGeometry(0.12, 2.2, 2.3), std(0xfef3c7, 0.8, 0.05), 0.1, 2.8, 0);
+        const seats = [];
+        for (let i = 0; i < 12; i++) {
+          const s = new THREE.Group();
+          s.position.set(-2.75 + (i % 6) * 1.1, 1.0, i < 6 ? -0.55 : 0.55);
+          ship.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'pirate_ship', pivot, t: 0, seats });
+        break;
+      }
+      case 'spinning_coaster': {
+        const m = buildModel('coaster_mini');
+        m.traverse(o => {
+          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0xe11d48) {
+            o.material = o.material.clone();
+            o.material.color.setHex(0x9333ea);
+          }
+        });
+        if (m.userData.anim) {
+          m.userData.anim.speed = 0.2;
+          m.userData.anim.spinCars = true;
+        }
+        return m;
+      }
+      case 'sky_loop': {
+        addMesh(g, new THREE.BoxGeometry(17.6, 0.35, 11.4), std(0x334155, 0.85, 0.1), 0, 0.175, 0);
+        // Giant vertical illuminated loop ring
+        const loopTrack = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.35, 10, 32), std(0xef4444, 0.3, 0.55));
+        loopTrack.position.set(0, 6.2, 0);
+        loopTrack.castShadow = true;
+        g.add(loopTrack);
+        const innerTrack = new THREE.Mesh(new THREE.TorusGeometry(4.65, 0.18, 8, 28), std(0xfacc15, 0.3, 0.5));
+        innerTrack.position.set(0, 6.2, 0);
+        g.add(innerTrack);
+        // Twin steel A-frame supports
+        [[-5.6, -2.5], [5.6, -2.5], [-5.6, 2.5], [5.6, 2.5]].forEach(([lx, lz]) => {
+          addMesh(g, new THREE.CylinderGeometry(0.24, 0.34, 7.6, 8), std(0x64748b, 0.45, 0.55), lx * 0.82, 3.8, lz);
+        });
+        // Station platform
+        addMesh(g, new THREE.BoxGeometry(6.5, 1.2, 3.2), std(0x1e293b, 0.6, 0.25), 0, 0.8, 3.8);
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 6.2, 0);
+        g.add(rotor);
+        const seats = [];
+        for (let i = 0; i < 4; i++) {
+          const ang = i * 0.18;
+          const car = new THREE.Group();
+          car.position.set(Math.cos(ang) * 4.9, Math.sin(ang) * 4.9, 0);
+          car.rotation.z = ang + Math.PI / 2;
+          addMesh(car, new THREE.BoxGeometry(1.15, 0.65, 1.5), std(0xfacc15, 0.3, 0.45), 0, 0, 0);
+          rotor.add(car);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.35, j === 0 ? -0.35 : 0.35);
+            car.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'sky_loop', rotor, t: 0, seats });
+        break;
+      }
+      case 'flying_saucers': {
+        addMesh(g, new THREE.CylinderGeometry(4.4, 4.6, 0.35, 24), std(0x0f172a, 0.55, 0.3), 0, 0.175, 0);
+        addMesh(g, new THREE.TorusGeometry(4.1, 0.14, 8, 28), std(0x22d3ee, 0.2, 0.5, 0x22d3ee, 0.6), 0, 0.38, 0, Math.PI / 2, 0, 0);
+        const hub = new THREE.Group();
+        hub.position.set(0, 0.35, 0);
+        g.add(hub);
+        addMesh(hub, new THREE.CylinderGeometry(0.6, 1.1, 3.2, 12), std(0x4f46e5, 0.35, 0.4), 0, 1.6, 0);
+        addMesh(hub, new THREE.OctahedronGeometry(0.7, 0), std(0x38bdf8, 0.2, 0.4, 0x38bdf8, 0.9), 0, 3.8, 0);
+        const pods = [];
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const pod = new THREE.Group();
+          pod.position.set(Math.cos(a) * 2.95, 0.55, Math.sin(a) * 2.95);
+          addMesh(pod, new THREE.CylinderGeometry(0.78, 0.92, 0.34, 14), std(i % 2 === 0 ? 0x06b6d4 : 0xa855f7, 0.3, 0.45), 0, 0, 0);
+          addMesh(pod, new THREE.SphereGeometry(0.55, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), std(0xe0f2fe, 0.15, 0.2), 0, 0.18, 0);
+          hub.add(pod);
+          pods.push(pod);
+          const s = new THREE.Group();
+          s.position.set(0, 0.28, 0);
+          pod.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'flying_saucers', hub, pods, t: 0, seats });
+        break;
+      }
+      case 'splash_battle':
+      case 'mini_log_flume': {
+        const isBattle = modelId === 'splash_battle';
+        const rx = isBattle ? 5.2 : 4.4;
+        const rz = isBattle ? 4.3 : 3.4;
+        addMesh(g, new THREE.CylinderGeometry(rx + 0.4, rx + 0.6, 0.55, 24), std(0xcbd5e1, 0.85, 0.05), 0, 0.275, 0).scale.set(1, 1, rz / rx);
+        addMesh(g, new THREE.CylinderGeometry(rx - 0.1, rx - 0.1, 0.45, 24), std(0x0ea5e9, 0.15, 0.1, { map: T.water() }), 0, 0.36, 0).scale.set(1, 1, rz / rx);
+        // Central island or splash chute
+        if (isBattle) {
+          addMesh(g, new THREE.CylinderGeometry(1.5, 1.9, 1.1, 12), std(0xd97706, 0.8, 0.1), 0, 0.65, 0);
+          addMesh(g, new THREE.ConeGeometry(0.85, 2.2, 8), std(0x38bdf8, 0.2, 0.2, 0x38bdf8, 0.4), 0, 2.2, 0);
+        } else {
+          addMesh(g, new THREE.BoxGeometry(3.2, 2.2, 1.6), std(0x78350f, 0.7, 0.1), 0, 1.2, -1.2);
+          addMesh(g, new THREE.BoxGeometry(1.8, 0.35, 3.6), std(0x38bdf8, 0.2, 0.2), 0, 1.4, 0.6, 0.52, 0, 0);
+        }
+        const ring = new THREE.Group();
+        ring.position.set(0, 0.62, 0);
+        g.add(ring);
+        const seats = [];
+        const boatCount = isBattle ? 4 : 3;
+        for (let i = 0; i < boatCount; i++) {
+          const a = (i / boatCount) * Math.PI * 2;
+          const boat = new THREE.Group();
+          boat.position.set(Math.cos(a) * (rx * 0.66), 0, Math.sin(a) * (rz * 0.66));
+          boat.rotation.y = -a;
+          addMesh(boat, new THREE.BoxGeometry(1.3, 0.45, 2.0), std(isBattle ? 0xf97316 : 0x78350f, 0.45, 0.15), 0, 0.1, 0);
+          ring.add(boat);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.32, j === 0 ? -0.4 : 0.4);
+            boat.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'splash_battle', ring, t: 0, seats });
+        break;
+      }
+      case 'haunted_train': {
+        addMesh(g, new THREE.BoxGeometry(11.6, 0.28, 8.6), std(0x1e1b4b, 0.9, 0.05), 0, 0.14, 0);
+        const pts = [];
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(a) * 4.5, 0.42, Math.sin(a) * 3.1));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts, true);
+        const trackMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.16, 6, true), std(0x64748b, 0.5, 0.5));
+        g.add(trackMesh);
+        // Haunted gothic arch & pumpkins
+        addMesh(g, new THREE.BoxGeometry(1.2, 3.2, 1.0), std(0x312e81, 0.7, 0.15), -2.2, 1.6, -3.1);
+        addMesh(g, new THREE.BoxGeometry(1.2, 3.2, 1.0), std(0x312e81, 0.7, 0.15), 2.2, 1.6, -3.1);
+        addMesh(g, new THREE.BoxGeometry(5.6, 0.7, 1.1), std(0x4c1d95, 0.6, 0.2, 0xa855f7, 0.4), 0, 3.2, -3.1);
+        addMesh(g, new THREE.SphereGeometry(0.45, 8, 8), std(0xf97316, 0.6, 0.1, 0xf97316, 0.55), 0, 0.6, 0);
+        const cars = [];
+        const seats = [];
+        for (let i = 0; i < 4; i++) {
+          const car = new THREE.Group();
+          addMesh(car, new THREE.BoxGeometry(1.05, 0.85, 1.6), std(i === 0 ? 0x1e293b : 0x581c87, 0.5, 0.25), 0, 0.42, 0);
+          if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.18, 0.24, 0.7, 8), std(0x0f172a, 0.4, 0.6), 0, 1.1, 0.45);
+          g.add(car);
+          cars.push(car);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.5, j === 0 ? -0.35 : 0.35);
+            car.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'train', curve, cars, t: 0, speed: 0.13, seats });
+        break;
+      }
+      case 'enterprise_ride': {
+        addMesh(g, new THREE.CylinderGeometry(4.9, 5.2, 0.38, 24), std(0x334155, 0.8, 0.15), 0, 0.19, 0);
+        addMesh(g, new THREE.BoxGeometry(2.0, 2.2, 2.6), std(0x475569, 0.5, 0.45), 0, 1.2, 0);
+        const tiltPivot = new THREE.Group();
+        tiltPivot.position.set(0, 2.3, 0);
+        g.add(tiltPivot);
+        const wheel = new THREE.Group();
+        tiltPivot.add(wheel);
+        addMesh(wheel, new THREE.TorusGeometry(3.8, 0.26, 8, 24), std(0xf43f5e, 0.3, 0.5), 0, 0, 0, Math.PI / 2, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          const spoke = addMesh(wheel, new THREE.CylinderGeometry(0.08, 0.08, 3.8, 6), std(0xe2e8f0, 0.3, 0.6), Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9);
+          spoke.rotation.z = Math.PI / 2;
+          spoke.rotation.y = -a;
+          const pod = new THREE.Group();
+          pod.position.set(Math.cos(a) * 3.8, 0, Math.sin(a) * 3.8);
+          addMesh(pod, new THREE.BoxGeometry(0.85, 0.65, 1.0), std(i % 2 === 0 ? 0xfacc15 : 0x38bdf8, 0.3, 0.4), 0, 0, 0);
+          wheel.add(pod);
+          seats.push(pod);
+        }
+        Object.assign(anim, { type: 'enterprise', tiltPivot, wheel, t: 0, seats });
+        break;
+      }
+      case 'top_spin': {
+        addMesh(g, new THREE.BoxGeometry(9.6, 0.35, 7.6), std(0x1e293b, 0.85, 0.15), 0, 0.175, 0);
+        // Twin support towers
+        [-3.4, 3.4].forEach(tx => {
+          addMesh(g, new THREE.BoxGeometry(1.1, 6.2, 1.8), std(0x475569, 0.45, 0.5), tx, 3.1, 0);
+        });
+        const armPivot = new THREE.Group();
+        armPivot.position.set(0, 5.4, 0);
+        g.add(armPivot);
+        [-2.75, 2.75].forEach(ax => {
+          addMesh(armPivot, new THREE.BoxGeometry(0.45, 4.4, 0.55), std(0xe11d48, 0.35, 0.45), ax, -2.0, 0);
+        });
+        const gondolaPivot = new THREE.Group();
+        gondolaPivot.position.set(0, -4.0, 0);
+        armPivot.add(gondolaPivot);
+        addMesh(gondolaPivot, new THREE.BoxGeometry(5.2, 0.75, 1.25), std(0x0ea5e9, 0.3, 0.45), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 10; i++) {
+          const s = new THREE.Group();
+          s.position.set(-2.15 + (i % 5) * 1.07, 0.45, i < 5 ? -0.3 : 0.3);
+          gondolaPivot.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'top_spin', armPivot, gondolaPivot, t: 0, seats });
+        break;
+      }
+      case 'sky_swing': {
+        addMesh(g, new THREE.CylinderGeometry(4.4, 4.8, 0.4, 20), std(0x334155, 0.8, 0.15), 0, 0.2, 0);
+        addMesh(g, new THREE.CylinderGeometry(0.75, 1.25, 13.5, 12), std(0xf8fafc, 0.4, 0.35), 0, 6.8, 0);
+        addMesh(g, new THREE.OctahedronGeometry(1.1, 0), std(0xfacc15, 0.25, 0.45, 0xfacc15, 0.6), 0, 14.2, 0);
+        const carriage = new THREE.Group();
+        carriage.position.set(0, 6.5, 0);
+        g.add(carriage);
+        addMesh(carriage, new THREE.TorusGeometry(2.8, 0.22, 8, 24), std(0x0ea5e9, 0.3, 0.45), 0, 0, 0, Math.PI / 2, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const ch = new THREE.Group();
+          ch.position.set(Math.cos(a) * 3.1, -1.3, Math.sin(a) * 3.1);
+          addMesh(ch, new THREE.CylinderGeometry(0.04, 0.04, 1.6, 4), std(0xcbd5e1, 0.3, 0.6), 0, 0.8, 0);
+          addMesh(ch, new THREE.BoxGeometry(0.65, 0.55, 0.65), std(i % 2 === 0 ? 0xf43f5e : 0x22c55e, 0.35, 0.25), 0, 0, 0);
+          carriage.add(ch);
+          seats.push(ch);
+        }
+        Object.assign(anim, { type: 'sky_swing', carriage, t: 0, seats });
+        break;
+      }
+      case 'water_playground': {
+        addMesh(g, new THREE.BoxGeometry(9.6, 0.26, 8.6), std(0x38bdf8, 0.15, 0.1, { map: T.water() }), 0, 0.13, 0);
+        addMesh(g, new THREE.BoxGeometry(3.0, 2.8, 3.0), std(0xfacc15, 0.45, 0.1), 0, 1.5, -0.8);
+        // Twin mini slides
+        addMesh(g, new THREE.BoxGeometry(1.0, 0.25, 3.2), std(0xef4444, 0.35, 0.15), -1.8, 1.2, 0.8, 0.48, -0.35, 0);
+        addMesh(g, new THREE.BoxGeometry(1.0, 0.25, 3.2), std(0x22c55e, 0.35, 0.15), 1.8, 1.2, 0.8, 0.48, 0.35, 0);
+        const spinner = new THREE.Group();
+        spinner.position.set(0, 3.9, -0.8);
+        g.add(spinner);
+        addMesh(spinner, new THREE.CylinderGeometry(0.65, 0.48, 1.0, 12), std(0xf97316, 0.35, 0.2), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 10; i++) {
+          const s = new THREE.Group();
+          s.position.set(-3.4 + (i % 5) * 1.7, 0.28, i < 5 ? 2.4 : -2.6);
+          g.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'water_playground', spinner, t: 0, seats });
+        break;
+      }
+      case 'interactive_dark_ride': {
+        addMesh(g, new THREE.BoxGeometry(9.8, 5.2, 7.8), std(0x0f172a, 0.45, 0.35), 0, 2.6, 0);
+        addMesh(g, new THREE.BoxGeometry(10.2, 0.4, 8.2), std(0x06b6d4, 0.25, 0.4, 0x06b6d4, 0.6), 0, 5.2, 0);
+        addMesh(g, new THREE.BoxGeometry(3.2, 2.9, 0.55), std(0x1e293b, 0.4, 0.4), 0, 1.45, 4.0);
+        const beacon = new THREE.Group();
+        beacon.position.set(0, 6.4, 3.0);
+        g.add(beacon);
+        addMesh(beacon, new THREE.TorusGeometry(0.9, 0.16, 8, 20), std(0xf43f5e, 0.2, 0.4, 0xf43f5e, 0.9), 0, 0, 0);
+        addMesh(beacon, new THREE.SphereGeometry(0.32, 10, 8), std(0x22d3ee, 0.2, 0.4, 0x22d3ee, 0.95), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const s = new THREE.Group();
+          s.position.set(-1.5 + (i % 4) * 1.0, 0.4, 2.4 + Math.floor(i / 4) * 0.7);
+          g.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'dark_attraction', beacon, t: 0, seats });
         break;
       }
       default: {
@@ -1150,6 +1440,33 @@ window.ParkModels = (function () {
       });
     } else if (a.type === 'playground') {
       a.spinner.rotation.y += dt * 1.15;
+    } else if (a.type === 'pirate_ship') {
+      a.t = (a.t || 0) + dt * 1.75;
+      a.pivot.rotation.z = Math.sin(a.t) * 1.05;
+    } else if (a.type === 'sky_loop') {
+      a.t = (a.t || 0) + dt * 2.1;
+      a.rotor.rotation.z = a.t;
+    } else if (a.type === 'flying_saucers') {
+      a.t = (a.t || 0) + dt * 1.65;
+      a.hub.rotation.y += dt * 1.5;
+      a.pods.forEach((p, idx) => { p.rotation.y -= dt * 2.2; p.position.y = 0.55 + Math.sin(a.t * 2 + idx) * 0.22; });
+    } else if (a.type === 'splash_battle') {
+      a.ring.rotation.y += dt * 0.72;
+    } else if (a.type === 'enterprise') {
+      a.t = (a.t || 0) + dt * 0.45;
+      a.wheel.rotation.y += dt * 2.4;
+      a.tiltPivot.rotation.z = (0.5 - 0.5 * Math.cos(a.t)) * 1.08;
+    } else if (a.type === 'top_spin') {
+      a.t = (a.t || 0) + dt * 1.45;
+      a.armPivot.rotation.x = Math.sin(a.t * 0.7) * 1.1;
+      a.gondolaPivot.rotation.x = a.t * 1.8;
+    } else if (a.type === 'sky_swing') {
+      a.t = (a.t || 0) + dt * 0.65;
+      a.carriage.rotation.y += dt * 1.85;
+      a.carriage.position.y = 5.5 + (0.5 + 0.5 * Math.sin(a.t)) * 5.8;
+    } else if (a.type === 'water_playground') {
+      a.t = (a.t || 0) + dt * 1.3;
+      a.spinner.rotation.z = Math.sin(a.t) * 0.85;
     } else if (a.type === 'dark_attraction') {
       a.t = (a.t || 0) + dt * 2.6;
       a.beacon.rotation.y += dt * 2.2;
