@@ -62,7 +62,7 @@
     expansionLevel: 0,
     parkHalf: 26,
     dailyIncome: { tickets: 0, rides: 0, food: 0, shops: 0 },
-    dailyExpenses: { upkeep: 0, salaries: 0 },
+    dailyExpenses: { upkeep: 0, salaries: 0, electricity: 0 },
     items: [], // { uid, id, x, z, rotY, level, priceOverride, isOpen, broken, wear, rating, ratingCount, revenue, totalGuests }
     employees: [], // { uid, type, x, z }
     visitingOwnerId: null, // null or own playerId when home
@@ -74,7 +74,12 @@
     persuadedCount: 0,
     achievements: [],
     aiCompetitors: null,
-    lastWeeklyRewardDay: 0
+    lastWeeklyRewardDay: 0,
+    seasonEvent: 'regular', // 'regular' | 'summer' | 'halloween' | 'christmas' | 'newyear'
+    weather: 'clear',       // 'clear' | 'rain'
+    loanBalance: 0,
+    loanPayment: 0,
+    marketingBonus: 0
   };
 
   // ---------- THREE.JS SCENE SETUP ----------
@@ -1216,12 +1221,17 @@
     mesh.position.set(it.x, 0, it.z);
     mesh.rotation.y = it.rotY || 0;
     mesh.userData.uid = it.uid;
-    if (it.level && it.level > 1) {
-      const sc = 1 + (it.level - 1) * 0.08;
-      mesh.scale.setScalar(sc);
-    }
+    const lvlScale = (it.level && it.level > 1) ? (1 + (it.level - 1) * 0.08) : 1;
+    const custScale = (Number.isFinite(Number(it.customScale)) && Number(it.customScale) > 0.3) ? Number(it.customScale) : 1;
+    if (lvlScale * custScale !== 1) mesh.scale.setScalar(lvlScale * custScale);
     buildGroup.add(mesh);
     itemMeshes.set(it.uid, mesh);
+    if (it.customColor !== undefined && it.customColor !== null && typeof applyBuildingTint === 'function') {
+      applyBuildingTint(it.uid, it.customColor);
+    }
+    if (it.customMaterial && typeof applyBuildingMaterial === 'function') {
+      applyBuildingMaterial(it.uid, it.customMaterial);
+    }
     if (it.id === 'park_entrance') updateWorldSigns();
   }
 
@@ -3098,7 +3108,8 @@
     sunLight.position.set(Math.cos(sunAngle) * 70, Math.max(12, elev * 85), 35);
     sunLight.intensity = isNight ? 0.28 : (0.55 + Math.max(0, elev) * 0.65);
     hemiLight.intensity = isNight ? 0.26 : 0.78;
-    scene.background.setHex(isNight ? 0x0b1530 : (elev < 0.25 ? 0xfb923c : 0x87ceeb));
+    const _daySkyHex = (typeof MAP_THEMES !== 'undefined' && MAP_THEMES[state.mapTheme]) ? MAP_THEMES[state.mapTheme].sky : 0x87ceeb;
+    scene.background.setHex(isNight ? 0x0b1530 : (elev < 0.25 ? 0xfb923c : _daySkyHex));
     scene.fog.color.copy(scene.background);
 
     // Animate swinging house front doors smoothly as residents enter & exit
@@ -3130,6 +3141,8 @@
       Mod.animateBuilding(mesh, effDt, isNight, it ? it.broken : false, state.isParkFull, state.isOpen);
     });
 
+    if (typeof updateWeatherAndFireworks === 'function') updateWeatherAndFireworks(dt);
+
     // Pause economic billing & upkeep completely when park simulation is paused
     if (isPaused) return;
     dayTick += dt;
@@ -3138,8 +3151,23 @@
       state.day += 1;
       const upkeep = state.items.reduce((sum, i) => sum + (Cat.getItem(i.id)?.upkeep || 0), 0);
       const salaries = state.employees.reduce((sum, e) => sum + (Cat.EMPLOYEE_TYPES.find(t => t.id === e.type)?.salary || 40), 0);
-      state.dailyExpenses = { upkeep, salaries };
-      state.money -= (upkeep + salaries);
+      const electricity = state.items.reduce((sum, i) => {
+        const d = Cat.getItem(i.id);
+        if (!d || i.isOpen === false) return sum;
+        if (d.type === 'ride') return sum + Math.max(12, Math.round((d.price || d.cost || 1000) * 0.008));
+        if (d.type === 'restaurant' || d.type === 'cafe' || d.type === 'shop') return sum + 8;
+        if (d.cat === 'lights' || d.type === 'fountain') return sum + 4;
+        return sum;
+      }, 0);
+      let loanDue = 0;
+      if ((state.loanBalance || 0) > 0) {
+        loanDue = Math.min(state.loanBalance, state.loanPayment || 450);
+        state.loanBalance -= loanDue;
+        if (state.loanBalance <= 0) { state.loanBalance = 0; state.loanPayment = 0; showToast('Bank loan fully repaid!'); }
+      }
+      if ((state.marketingBonus || 0) > 0) state.marketingBonus = Math.max(0, state.marketingBonus - 1);
+      state.dailyExpenses = { upkeep, salaries, electricity, loan: loanDue };
+      state.money -= (upkeep + salaries + electricity + loanDue);
       state.cleanliness = Math.max(30, state.cleanliness - Math.max(0, visitors.length * 0.25 - state.items.filter(i => i.id === 'trash_bin').length * 2));
       saveLocal();
       updateHUD();
@@ -3409,6 +3437,11 @@
       achievements: Array.isArray(state.achievements) ? state.achievements : [],
       aiCompetitors: state.aiCompetitors || null,
       lastWeeklyRewardDay: Number(state.lastWeeklyRewardDay) || 0,
+      seasonEvent: state.seasonEvent || 'regular',
+      weather: state.weather || 'clear',
+      loanBalance: Math.max(0, Math.round(Number(state.loanBalance) || 0)),
+      loanPayment: Math.max(0, Math.round(Number(state.loanPayment) || 0)),
+      marketingBonus: Math.max(0, Math.round(Number(state.marketingBonus) || 0)),
       updatedAt: Date.now()
     };
   }
@@ -3533,6 +3566,12 @@
         state.achievements = Array.isArray(p.achievements) ? p.achievements : [];
         if (Array.isArray(p.aiCompetitors) && p.aiCompetitors.length) state.aiCompetitors = p.aiCompetitors;
         state.lastWeeklyRewardDay = Number(p.lastWeeklyRewardDay) || 0;
+        state.seasonEvent = p.seasonEvent || 'regular';
+        state.weather = p.weather || 'clear';
+        state.loanBalance = Math.max(0, Math.round(Number(p.loanBalance) || 0));
+        state.loanPayment = Math.max(0, Math.round(Number(p.loanPayment) || 0));
+        state.marketingBonus = Math.max(0, Math.round(Number(p.marketingBonus) || 0));
+        if (typeof applyWeatherMode === 'function') applyWeatherMode(state.weather);
         rebuildAllItems();
         state.items.forEach(syncQueueLayout);
         rebuildStaff();
@@ -3604,7 +3643,7 @@
 
   function openManageModal() {
     const incTotal = state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops;
-    const expTotal = state.dailyExpenses.upkeep + state.dailyExpenses.salaries;
+    const expTotal = state.dailyExpenses.upkeep + state.dailyExpenses.salaries + (state.dailyExpenses.electricity || 0);
     const _ds = calculateParkDemandSummary();
     document.getElementById('manage-stats').innerHTML = `
       <div class="panel-box"><div class="label">Balance</div><div class="val" style="color:#4ade80;">$${Math.round(state.money).toLocaleString()}</div></div>
@@ -3652,7 +3691,7 @@
       Entrance Tickets: <strong>+${state.dailyIncome.tickets}</strong><br/>
       Ride Tickets: <strong>+${state.dailyIncome.rides}</strong><br/>
       Food & Cafés: <strong>+${state.dailyIncome.food}</strong> | Shops: <strong>+${state.dailyIncome.shops}</strong><br/>
-      Upkeep: <strong style="color:#f87171;">-${state.dailyExpenses.upkeep}</strong> | Staff Salaries: <strong style="color:#f87171;">-${state.dailyExpenses.salaries}</strong><br/>
+      Upkeep: <strong style="color:#f87171;">-${state.dailyExpenses.upkeep}</strong> | Salaries: <strong style="color:#f87171;">-${state.dailyExpenses.salaries}</strong> | Power: <strong style="color:#f87171;">-${state.dailyExpenses.electricity || 0}</strong><br/>
       Net Today: <strong>${incTotal - expTotal >= 0 ? '+' : ''}${incTotal - expTotal}</strong>
     `;
     const curExp = LAND_EXPANSIONS[state.expansionLevel] || LAND_EXPANSIONS[0];
@@ -3670,6 +3709,7 @@
       expBtn.disabled = true;
       expBtn.style.opacity = '0.55';
     }
+    if (typeof renderManageExpansionPanel === 'function') renderManageExpansionPanel();
     document.getElementById('modal-manage').classList.add('show');
   }
 
@@ -5079,6 +5119,96 @@
       wrap.appendChild(b);
     });
     container.appendChild(wrap);
+
+    // Exterior material presets
+    const matRow = document.createElement('div');
+    matRow.style.cssText = 'display:flex;gap:5px;align-items:center;flex-wrap:wrap;width:100%;margin-top:6px;';
+    const matLbl = document.createElement('span');
+    matLbl.style.cssText = 'font-size:12px;color:#cbd5e1;font-weight:700;';
+    matLbl.textContent = 'Finish:';
+    matRow.appendChild(matLbl);
+    ['standard', 'stone', 'gloss', 'metal'].forEach(mKey => {
+      const mb = document.createElement('button');
+      mb.type = 'button';
+      mb.className = 'mini-btn' + ((it.customMaterial || 'standard') === mKey ? ' blue' : '');
+      mb.style.cssText = 'padding:5px 8px;font-size:11px;text-transform:capitalize;';
+      mb.textContent = mKey;
+      mb.onclick = () => {
+        it.customMaterial = mKey;
+        applyBuildingMaterial(it.uid, mKey);
+        saveLocal();
+        matRow.querySelectorAll('button').forEach(x => x.classList.remove('blue'));
+        mb.classList.add('blue');
+        showToast(`Finish: ${mKey}`);
+      };
+      matRow.appendChild(mb);
+    });
+    container.appendChild(matRow);
+
+    // Decoration / object resize controls (saved persistently)
+    const def = Cat.getItem(it.id);
+    if (def && (def.type === 'decoration' || def.type === 'fountain' || def.cat === 'trees' || def.cat === 'lights' || def.cat === 'benches' || def.cat === 'trash_bins')) {
+      const szRow = document.createElement('div');
+      szRow.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%;margin-top:6px;';
+      const szLbl = document.createElement('span');
+      szLbl.style.cssText = 'font-size:12px;color:#cbd5e1;font-weight:700;';
+      const curSc = Number(it.customScale) || 1;
+      szLbl.textContent = `Size: ${curSc.toFixed(1)}x`;
+      const btnSm = document.createElement('button');
+      btnSm.type = 'button'; btnSm.className = 'mini-btn'; btnSm.textContent = '－';
+      const btnRs = document.createElement('button');
+      btnRs.type = 'button'; btnRs.className = 'mini-btn'; btnRs.textContent = '1.0x';
+      const btnLg = document.createElement('button');
+      btnLg.type = 'button'; btnLg.className = 'mini-btn'; btnLg.textContent = '＋';
+      const applyScale = next => {
+        const clamped = Math.max(0.6, Math.min(1.8, Math.round(next * 10) / 10));
+        it.customScale = clamped;
+        const m = itemMeshes.get(it.uid);
+        if (m) m.scale.setScalar(clamped * ((it.level && it.level > 1) ? 1 + (it.level - 1) * 0.08 : 1));
+        szLbl.textContent = `Size: ${clamped.toFixed(1)}x`;
+        saveLocal();
+      };
+      btnSm.onclick = () => applyScale((Number(it.customScale) || 1) - 0.2);
+      btnRs.onclick = () => applyScale(1.0);
+      btnLg.onclick = () => applyScale((Number(it.customScale) || 1) + 0.2);
+      szRow.append(szLbl, btnSm, btnRs, btnLg);
+      container.appendChild(szRow);
+    }
+
+    // Custom sign text button
+    const signBtn = document.createElement('button');
+    signBtn.type = 'button';
+    signBtn.className = 'mini-btn';
+    signBtn.style.marginTop = '6px';
+    signBtn.textContent = it.customSign ? `🪧 Sign: ${it.customSign}` : '🪧 Custom Sign';
+    signBtn.onclick = () => {
+      const txt = window.prompt('Enter custom sign text (leave blank to clear):', it.customSign || '');
+      if (txt === null) return;
+      it.customSign = txt.trim().slice(0, 24);
+      signBtn.textContent = it.customSign ? `🪧 Sign: ${it.customSign}` : '🪧 Custom Sign';
+      saveLocal();
+      showToast('Sign text saved!');
+    };
+    container.appendChild(signBtn);
+  }
+
+  function applyBuildingMaterial(uid, matKey) {
+    const mesh = itemMeshes.get(uid);
+    if (!mesh) return;
+    const presets = {
+      standard: { roughness: 0.72, metalness: 0.08 },
+      stone:    { roughness: 0.96, metalness: 0.02 },
+      gloss:    { roughness: 0.18, metalness: 0.15 },
+      metal:    { roughness: 0.30, metalness: 0.78 }
+    };
+    const p = presets[matKey] || presets.standard;
+    mesh.traverse(obj => {
+      if (obj.isMesh && obj.material && typeof obj.material.roughness === 'number') {
+        obj.material.roughness = p.roughness;
+        obj.material.metalness = p.metalness;
+        obj.material.needsUpdate = true;
+      }
+    });
   }
 
   // ---------- VEHICLE GARAGE & CUSTOMIZATION ----------
@@ -5403,6 +5533,220 @@
     const target = btnTalk._targetVisitor || findNearestVisitor(7.5);
     if (target) openVisitorTalkModal(target);
   };
+
+
+  // ---------- SEASONAL EVENTS, WEATHER & 3D FIREWORKS ----------
+  let rainPoints = null;
+  const activeBursts = [];
+
+  function ensureRainSystem() {
+    if (rainPoints) return rainPoints;
+    const count = isTouchLite ? 180 : 320;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 120;
+      pos[i * 3 + 1] = Math.random() * 40;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 120;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.35, transparent: true, opacity: 0.65 });
+    rainPoints = new THREE.Points(geo, mat);
+    rainPoints.visible = false;
+    scene.add(rainPoints);
+    return rainPoints;
+  }
+
+  function applyWeatherMode(mode) {
+    state.weather = mode === 'rain' ? 'rain' : 'clear';
+    const rp = ensureRainSystem();
+    rp.visible = state.weather === 'rain';
+  }
+
+  function launchFireworksShow() {
+    if (state.money < 150) return showToast('Need $150 to launch fireworks!');
+    state.money -= 150;
+    updateHUD();
+    const palette = [0xfacc15, 0xfb7185, 0x38bdf8, 0x4ade80, 0xc084fc];
+    for (let b = 0; b < 3; b++) {
+      const count = isTouchLite ? 28 : 44;
+      const pos = new Float32Array(count * 3);
+      const vel = [];
+      const ox = (Math.random() - 0.5) * 28;
+      const oy = 18 + Math.random() * 14;
+      const oz = (Math.random() - 0.5) * 20;
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = ox; pos[i * 3 + 1] = oy; pos[i * 3 + 2] = oz;
+        const a = Math.random() * Math.PI * 2;
+        const p = Math.random() * Math.PI - Math.PI / 2;
+        const spd = 6 + Math.random() * 8;
+        vel.push(Math.cos(a) * Math.cos(p) * spd, Math.sin(p) * spd, Math.sin(a) * Math.cos(p) * spd);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.PointsMaterial({ color: palette[(b + Math.floor(Math.random() * palette.length)) % palette.length], size: 0.7, transparent: true, opacity: 1 });
+      const pts = new THREE.Points(geo, mat);
+      scene.add(pts);
+      activeBursts.push({ pts, geo, mat, vel, life: 1.8 });
+    }
+    state.marketingBonus = (state.marketingBonus || 0) + 3;
+    if (typeof ParkAudio !== 'undefined') ParkAudio.sfx('build');
+    saveLocal();
+    showToast('🎆 Fireworks launched! (+3 Reputation boost)');
+  }
+
+  function updateWeatherAndFireworks(dt) {
+    if (rainPoints && rainPoints.visible) {
+      const arr = rainPoints.geometry.attributes.position.array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i + 1] -= 22 * dt;
+        if (arr[i + 1] < 0) arr[i + 1] = 38;
+      }
+      rainPoints.geometry.attributes.position.needsUpdate = true;
+    }
+    for (let bi = activeBursts.length - 1; bi >= 0; bi--) {
+      const b = activeBursts[bi];
+      b.life -= dt;
+      if (b.life <= 0) {
+        scene.remove(b.pts);
+        b.geo.dispose();
+        b.mat.dispose();
+        activeBursts.splice(bi, 1);
+        continue;
+      }
+      const arr = b.geo.attributes.position.array;
+      for (let i = 0; i < b.vel.length; i += 3) {
+        b.vel[i + 1] -= 6.5 * dt;
+        arr[i] += b.vel[i] * dt;
+        arr[i + 1] += b.vel[i + 1] * dt;
+        arr[i + 2] += b.vel[i + 2] * dt;
+      }
+      b.geo.attributes.position.needsUpdate = true;
+      b.mat.opacity = Math.max(0, b.life / 1.8);
+    }
+  }
+
+  // ---------- EVENTS, MARKETING, LOANS & CHARACTER PANEL ----------
+  function renderManageExpansionPanel() {
+    let box = document.getElementById('manage-expansion-panel');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'manage-expansion-panel';
+      box.className = 'panel-box';
+      box.style.marginTop = '12px';
+      const pnl = document.getElementById('pnl-report');
+      if (pnl && pnl.parentElement && pnl.parentElement.parentElement) {
+        pnl.parentElement.parentElement.appendChild(box);
+      } else {
+        return;
+      }
+    }
+    const seasons = [
+      ['regular', 'Regular'], ['summer', 'Summer'], ['halloween', 'Halloween'],
+      ['christmas', 'Christmas'], ['newyear', 'New Year']
+    ];
+    box.innerHTML = `
+      <div class="label" style="margin-bottom:6px;">🎉 Seasonal Events &amp; Weather</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+        ${seasons.map(([k, lbl]) => `<button class="mini-btn ${(state.seasonEvent||'regular')===k?'blue':''}" data-season="${k}">${lbl}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="mini-btn ${(state.weather||'clear')==='clear'?'blue':''}" data-weather="clear">☀️ Clear</button>
+        <button class="mini-btn ${state.weather==='rain'?'blue':''}" data-weather="rain">🌧️ Rain</button>
+        <button class="mini-btn green" id="btn-launch-fireworks">🎆 Fireworks ($150)</button>
+      </div>
+      <div class="label" style="margin-bottom:6px;">📣 Marketing Campaigns (Rep Bonus: +${state.marketingBonus || 0})</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="mini-btn" data-mkt="300:4">Social ($300)</button>
+        <button class="mini-btn" data-mkt="800:10">Billboard ($800)</button>
+        <button class="mini-btn" data-mkt="1800:20">TV Ad ($1,800)</button>
+      </div>
+      <div class="label" style="margin-bottom:6px;">🏦 Bank Loan (Owed: $${Math.round(state.loanBalance||0).toLocaleString()})</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="mini-btn" data-loan="5000:450">Borrow $5K</button>
+        <button class="mini-btn" data-loan="15000:1250">Borrow $15K</button>
+        ${(state.loanBalance||0) > 0 ? `<button class="mini-btn red" id="btn-pay-loan">Pay Off ($${Math.round(state.loanBalance).toLocaleString()})</button>` : ''}
+      </div>
+    `;
+    box.querySelectorAll('[data-season]').forEach(b => b.onclick = () => {
+      state.seasonEvent = b.getAttribute('data-season');
+      const mapMood = { halloween: 'desert', christmas: 'alpine', newyear: 'alpine', summer: 'coastal', regular: state.mapTheme || 'sunny' };
+      if (typeof applyMapTheme === 'function') applyMapTheme(mapMood[state.seasonEvent] || state.mapTheme);
+      saveLocal();
+      renderManageExpansionPanel();
+      showToast(`Event active: ${state.seasonEvent}`);
+    });
+    box.querySelectorAll('[data-weather]').forEach(b => b.onclick = () => {
+      applyWeatherMode(b.getAttribute('data-weather'));
+      saveLocal();
+      renderManageExpansionPanel();
+    });
+    const fwBtn = box.querySelector('#btn-launch-fireworks');
+    if (fwBtn) fwBtn.onclick = launchFireworksShow;
+    box.querySelectorAll('[data-mkt]').forEach(b => b.onclick = () => {
+      const [cost, bonus] = b.getAttribute('data-mkt').split(':').map(Number);
+      if (state.money < cost) return showToast(`Need $${cost.toLocaleString()} for campaign.`);
+      state.money -= cost;
+      state.marketingBonus = (state.marketingBonus || 0) + bonus;
+      saveLocal();
+      updateHUD();
+      renderManageExpansionPanel();
+      showToast(`📣 Campaign launched! (+${bonus} Reputation)`);
+    });
+    box.querySelectorAll('[data-loan]').forEach(b => b.onclick = () => {
+      const [amt, pay] = b.getAttribute('data-loan').split(':').map(Number);
+      if ((state.loanBalance || 0) >= 25000) return showToast('Maximum loan balance reached.');
+      state.money += amt;
+      state.loanBalance = (state.loanBalance || 0) + Math.round(amt * 1.1);
+      state.loanPayment = Math.max(state.loanPayment || 0, pay);
+      saveLocal();
+      updateHUD();
+      renderManageExpansionPanel();
+      showToast(`🏦 Loan approved: +$${amt.toLocaleString()} (10% interest)`);
+    });
+    const payBtn = box.querySelector('#btn-pay-loan');
+    if (payBtn) payBtn.onclick = () => {
+      if (state.money < state.loanBalance) return showToast('Not enough cash to pay off loan.');
+      state.money -= state.loanBalance;
+      state.loanBalance = 0;
+      state.loanPayment = 0;
+      saveLocal();
+      updateHUD();
+      renderManageExpansionPanel();
+      showToast('Loan paid off in full!');
+    };
+  }
+
+  // Player character shirt color customization inside Settings modal
+  (function injectCharacterColorPicker() {
+    const m = document.querySelector('#modal-settings .modal-card');
+    if (!m || document.getElementById('char-color-box')) return;
+    const box = document.createElement('div');
+    box.id = 'char-color-box';
+    box.className = 'panel-box';
+    box.style.marginTop = '10px';
+    box.innerHTML = '<div class="label" style="margin-bottom:6px;">🧍 Player Character Outfit Color</div><div style="display:flex;gap:8px;flex-wrap:wrap;" id="char-color-swatches"></div>';
+    const sw = box.querySelector('#char-color-swatches');
+    ['#2563eb', '#dc2626', '#059669', '#7c3aed', '#d97706', '#0f172a'].forEach(hex => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn' + (state.shirtColor === hex ? ' active' : '');
+      btn.style.background = hex;
+      btn.onclick = () => {
+        state.shirtColor = hex;
+        if (playerMesh && playerMesh.userData && playerMesh.userData.rig && playerMesh.userData.rig.torso && playerMesh.userData.rig.torso.material) {
+          playerMesh.userData.rig.torso.material.color.set(hex);
+        }
+        sw.querySelectorAll('.swatch-btn').forEach(x => x.classList.remove('active'));
+        btn.classList.add('active');
+        safeSet('gv_shirt_color', hex);
+        if (typeof sendMoveNow === 'function') sendMoveNow();
+        showToast('Character outfit updated!');
+      };
+      sw.appendChild(btn);
+    });
+    m.appendChild(box);
+  })();
 
   // Start REAL asset preloading immediately while keeping the full-screen loading screen visible
   if (overlayEl) {
