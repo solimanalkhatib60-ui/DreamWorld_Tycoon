@@ -941,27 +941,34 @@
       if (e.pointerId === joy.id) resetJoy();
     });
     joyZone.addEventListener('pointercancel', resetJoy);
-    // Touch fallback for older Android WebViews / tablets
-    joyZone.addEventListener('touchstart', e => {
-      if (customizingControls || !e.changedTouches || !e.changedTouches.length) return;
-      const t = e.changedTouches[0];
-      joy.active = true;
-      joy.id = 'touch_' + t.identifier;
-      updateJoyFromClient(t.clientX, t.clientY);
-    }, { passive: true });
-    joyZone.addEventListener('touchmove', e => {
-      if (customizingControls || !joy.active || !e.changedTouches) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if ('touch_' + t.identifier === joy.id) {
-          e.preventDefault();
-          updateJoyFromClient(t.clientX, t.clientY);
-          break;
+    // Touch fallback ONLY when PointerEvent is unavailable — prevents overwriting joy.id on Android/iOS!
+    if (!window.PointerEvent) {
+      joyZone.addEventListener('touchstart', e => {
+        if (customizingControls || !e.changedTouches || !e.changedTouches.length) return;
+        const t = e.changedTouches[0];
+        joy.active = true;
+        joy.id = 'touch_' + t.identifier;
+        updateJoyFromClient(t.clientX, t.clientY);
+      }, { passive: true });
+      joyZone.addEventListener('touchmove', e => {
+        if (customizingControls || !joy.active || !e.changedTouches) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if ('touch_' + t.identifier === joy.id) {
+            e.preventDefault();
+            updateJoyFromClient(t.clientX, t.clientY);
+            break;
+          }
         }
-      }
-    }, { passive: false });
-    joyZone.addEventListener('touchend', () => { resetJoy(); }, { passive: true });
-    joyZone.addEventListener('touchcancel', () => { resetJoy(); }, { passive: true });
+      }, { passive: false });
+      joyZone.addEventListener('touchend', e => {
+        if (!e.changedTouches) return resetJoy();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if ('touch_' + e.changedTouches[i].identifier === joy.id) return resetJoy();
+        }
+      }, { passive: true });
+      joyZone.addEventListener('touchcancel', () => { resetJoy(); }, { passive: true });
+    }
   }
   window.addEventListener('pointerup', e => {
     if (joy.active && e.pointerId === joy.id) resetJoy();
@@ -3064,11 +3071,31 @@
       socket.on('room:updated', ({ room }) => {
         roomInfo = room;
         rebuildSharedWorld();
+        // Clean up any remote avatars that are no longer online in this room
+        if (room && Array.isArray(room.members)) {
+          const onlineIds = new Set(room.members.filter(m => m.online).map(m => m.playerId));
+          remoteAvatars.forEach((_, pid) => {
+            if (!onlineIds.has(pid)) removeRemoteAvatar(pid);
+          });
+        }
         renderRoomUI();
       });
       socket.on('room:playerJoined', ({ player, room }) => {
         roomInfo = room;
         rebuildSharedWorld();
+        if (player && player.playerId && player.playerId !== state.playerId) {
+          updateRemoteAvatar({
+            playerId: player.playerId,
+            name: player.name,
+            shirtColor: player.shirtColor,
+            visitingParkOwnerId: player.visitingParkOwnerId,
+            plotX: player.plotX,
+            plotZ: player.plotZ,
+            worldPosition: Boolean(player.worldPosition),
+            driving: Boolean(player.driving),
+            pos: player.pos || { x: Number(player.plotX) || 0, y: 0, z: (Number(player.plotZ) || 0) + 18, rotY: 0, speed: 0, driving: false }
+          });
+        }
         renderRoomUI();
         showToast(`${player.name} joined the room!`);
       });
@@ -3137,12 +3164,15 @@
   }
 
   function updateRemoteAvatar(data) {
-    if (!data || data.playerId === state.playerId) return;
+    if (!data || !data.playerId || data.playerId === state.playerId) return;
     const localOffset = getLocalPlotOffset();
     const samePark = true;
     let entry = remoteAvatars.get(data.playerId);
-    if (!entry) {
+    const isNew = !entry;
+    if (isNew) {
       const mesh = Mod.createHuman({ shirtColor: data.shirtColor || '#ec4899' });
+      mesh.visible = true;
+      mesh.frustumCulled = false;
       const car = createDriveCar(data.carColor || '#d97706');
       car.visible = false;
       remoteGroup.add(car);
@@ -3150,16 +3180,53 @@
       tag.position.set(0, 2.25, 0);
       mesh.add(tag);
       remoteGroup.add(mesh);
-      entry = { mesh, car, pos: data.pos || { x: 0, z: 20, rotY: 0, speed: 0 }, offset: { x: 0, z: 0 } };
+      entry = {
+        mesh,
+        car,
+        tag,
+        name: data.name || 'Friend',
+        pos: data.pos || { x: 0, y: 0, z: 20, rotY: 0, speed: 0, driving: false },
+        offset: { x: 0, z: 0 },
+        driving: false
+      };
       remoteAvatars.set(data.playerId, entry);
     }
     const member = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === data.playerId) : null;
-    if (data.worldPosition) { entry.offset = { x: -localOffset.x, z: -localOffset.z }; entry.worldPosition = true; }
-    else entry.offset = { x: (Number(data.plotX ?? (member && member.plotX)) || 0) - localOffset.x, z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - localOffset.z };
-    entry.pos = data.pos || entry.pos;
+    if (data.worldPosition) {
+      entry.offset = { x: -localOffset.x, z: -localOffset.z };
+      entry.worldPosition = true;
+    } else {
+      entry.offset = {
+        x: (Number(data.plotX ?? (member && member.plotX)) || 0) - localOffset.x,
+        z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - localOffset.z
+      };
+    }
+    if (data.pos && typeof data.pos === 'object') {
+      entry.pos = {
+        x: Number.isFinite(Number(data.pos.x)) ? Number(data.pos.x) : entry.pos.x,
+        y: Number.isFinite(Number(data.pos.y)) ? Number(data.pos.y) : 0,
+        z: Number.isFinite(Number(data.pos.z)) ? Number(data.pos.z) : entry.pos.z,
+        rotY: Number.isFinite(Number(data.pos.rotY)) ? Number(data.pos.rotY) : 0,
+        speed: Number.isFinite(Number(data.pos.speed)) ? Number(data.pos.speed) : 0,
+        ridingId: data.pos.ridingId || null,
+        driving: Boolean(data.driving ?? data.pos.driving)
+      };
+    }
     entry.driving = Boolean(data.driving ?? (data.pos && data.pos.driving));
     entry.mesh.visible = samePark && !entry.driving;
     if (entry.car) entry.car.visible = samePark && entry.driving;
+
+    // Immediately snap on first spawn so friend NEVER starts stuck at (0, 0, 0)!
+    if (isNew) {
+      const tx = (entry.offset ? entry.offset.x : 0) + entry.pos.x;
+      const tz = (entry.offset ? entry.offset.z : 0) + entry.pos.z;
+      entry.mesh.position.set(tx, 0, tz);
+      entry.mesh.rotation.y = entry.pos.rotY || 0;
+      if (entry.car) {
+        entry.car.position.set(tx, 0, tz);
+        entry.car.rotation.y = entry.pos.rotY || 0;
+      }
+    }
   }
 
   function getParkSnapshot() {
@@ -3819,7 +3886,7 @@
       moveZ /= mLen;
 
       const baseSpeed = state.driving ? (mag > 0.78 ? 19.5 : 12.5) : (mag > 0.78 ? 7.6 : 4.2); // walk/run/drive
-      const speed = baseSpeed * mag * camState.joySens;
+      const speed = baseSpeed * mag * Math.max(0.5, Number(camState.joySens) || 1.0);
 
       // Free movement across the ENTIRE city world (140m radius) with solid fence & house collision!
       const nextX = Math.max(-1200, Math.min(1200, playerState.x + moveX * speed * dt));
