@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -247,7 +248,6 @@ html, body {
   letter-spacing: 0.5px;
   box-shadow: 0 10px 28px rgba(234, 88, 12, 0.48);
   cursor: pointer;
-  z-index: 24;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -656,6 +656,8 @@ html, body {
   </div>
 
     <button id="btn-exit-ride" class="act-btn cancel" style="display:none;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:45;padding:14px 26px;font-size:16px;box-shadow:0 10px 26px rgba(0,0,0,0.45);">🚪 EXIT RIDE</button>
+  <button id="btn-drive-toggle" class="act-btn" style="position:fixed;right:14px;bottom:82px;z-index:46;padding:13px 18px;background:#0f766e;color:#fff;border-radius:14px;font-weight:800;">🚗 DRIVE</button>
+
   <!-- LARGE BUILD BUTTON -->
   <button id="build-fab">🏗️ BUILD</button>
 
@@ -794,7 +796,7 @@ html, body {
         </div>
 
         <div class="panel-box" style="margin-top:10px;">
-          <div class="label" style="margin-bottom:6px;">Players in Room (Tap Visit to enter their park)</div>
+          <div class="label" style="margin-bottom:6px;">Friends in This World (each player owns a separate park)</div>
           <div id="mp-members-list"></div>
         </div>
 
@@ -859,23 +861,7 @@ html, body {
 
   <!-- LIBRARIES & GAME MODULES (Multi-CDN Three.js Fallback + Safe Boot) -->
   <script>
-    window.addEventListener('error', function (e) {
-      var t = document.getElementById('toast');
-      if (t && e && e.message && e.message.indexOf('socket.io') === -1) {
-        t.textContent = 'Game Error: ' + e.message;
-        t.classList.add('show');
-      }
-    });
-    function loadScript(src, onOk, onErr) {
-      var s = document.createElement('script');
-      s.src = src;
-      s.onload = onOk || function () {};
-      s.onerror = onErr || function () {};
-      document.body.appendChild(s);
-    }
-    function bootGameModules() {
-      // Standalone preview: all modules inlined
-// === textures.js ===
+window.__startBundledGame = function () {
 'use strict';
 
 // Procedural PBR-style Canvas Texture Library
@@ -1122,8 +1108,6 @@ window.ParkTextures = (function () {
   return { grass, stonePath, asphalt, brick, awning, roofTiles, wood, plaster, water, signTexture };
 })();
 
-
-// === catalog.js ===
 'use strict';
 
 // Balanced Park Economy & Complete 20-Category Construction Catalog
@@ -1494,6 +1478,79 @@ window.ParkCatalog = (function () {
       size: [9, 8], model: 'motion_simulator', unlockRating: 200, icon: '🛸',
       desc: 'Hydraulic capsule launching guests on a cosmic adventure.'
     },
+    // ---------- 12 NEW RIDES & ATTRACTIONS ----------
+    {
+      id: 'pirate_ship', name: 'Pirate Ship', cat: 'thrill_rides', type: 'ride',
+      price: 2100, upkeep: 42, ticketPrice: 18, capacity: 12, duration: 10, excitement: 82, quality: 86, nausea: 36,
+      size: [11, 7], model: 'pirate_ship', unlockRating: 0, icon: '🏴‍☠️',
+      desc: 'Swinging wooden galleon soaring high above the plaza.'
+    },
+    {
+      id: 'spinning_coaster', name: 'Spinning Coaster', cat: 'roller_coasters', type: 'ride',
+      price: 4600, upkeep: 70, ticketPrice: 28, capacity: 8, duration: 12, excitement: 89, quality: 88, nausea: 44,
+      size: [18, 13], model: 'spinning_coaster', unlockRating: 50, icon: '🌀',
+      desc: 'High-speed coaster with freely rotating passenger cars.'
+    },
+    {
+      id: 'sky_loop', name: 'Sky Loop', cat: 'roller_coasters', type: 'ride',
+      price: 5800, upkeep: 88, ticketPrice: 36, capacity: 8, duration: 11, excitement: 95, quality: 92, nausea: 50,
+      size: [18, 12], model: 'sky_loop', unlockRating: 100, icon: '🔁',
+      desc: 'Towering vertical loop coaster with dramatic inversions.'
+    },
+    {
+      id: 'flying_saucers', name: 'Flying Saucers', cat: 'family_rides', type: 'ride',
+      price: 1650, upkeep: 28, ticketPrice: 12, capacity: 8, duration: 10, excitement: 70, quality: 84, nausea: 22,
+      size: [9, 9], model: 'flying_saucers', unlockRating: 0, icon: '🛸',
+      desc: 'Spinning neon saucer pods orbiting a glowing cosmic hub.'
+    },
+    {
+      id: 'splash_battle', name: 'Splash Battle', cat: 'water_rides', type: 'ride',
+      price: 2600, upkeep: 44, ticketPrice: 18, capacity: 8, duration: 11, excitement: 78, quality: 86, nausea: 10,
+      size: [12, 10], model: 'splash_battle', unlockRating: 50, icon: '💦',
+      desc: 'Interactive boat battle through fountains and water cannons.'
+    },
+    {
+      id: 'mini_log_flume', name: 'Mini Log Flume', cat: 'water_rides', type: 'ride',
+      price: 1900, upkeep: 32, ticketPrice: 14, capacity: 6, duration: 10, excitement: 72, quality: 84, nausea: 10,
+      size: [10, 8], model: 'mini_log_flume', unlockRating: 0, icon: '🪵',
+      desc: 'Family-friendly log chute ending with a cheerful splash.'
+    },
+    {
+      id: 'haunted_train', name: 'Haunted Train', cat: 'unique_attractions', type: 'ride',
+      price: 2850, upkeep: 42, ticketPrice: 20, capacity: 8, duration: 12, excitement: 80, quality: 86, nausea: 12,
+      size: [12, 9], model: 'haunted_train', unlockRating: 50, icon: '👻',
+      desc: 'Spooky ghost locomotive winding through glowing ruins.'
+    },
+    {
+      id: 'enterprise_ride', name: 'Enterprise Ride', cat: 'thrill_rides', type: 'ride',
+      price: 3100, upkeep: 50, ticketPrice: 24, capacity: 12, duration: 11, excitement: 88, quality: 87, nausea: 48,
+      size: [11, 11], model: 'enterprise_ride', unlockRating: 50, icon: '⭕',
+      desc: 'Giant spinning wheel that tilts upright into the sky.'
+    },
+    {
+      id: 'top_spin', name: 'Top Spin', cat: 'thrill_rides', type: 'ride',
+      price: 3300, upkeep: 54, ticketPrice: 26, capacity: 10, duration: 10, excitement: 91, quality: 89, nausea: 52,
+      size: [10, 8], model: 'top_spin', unlockRating: 100, icon: '🔄',
+      desc: 'Twin hydraulic arms flipping riders head-over-heels.'
+    },
+    {
+      id: 'sky_swing', name: 'Sky Swing', cat: 'thrill_rides', type: 'ride',
+      price: 2750, upkeep: 46, ticketPrice: 22, capacity: 8, duration: 11, excitement: 85, quality: 88, nausea: 30,
+      size: [10, 10], model: 'sky_swing', unlockRating: 50, icon: '🪂',
+      desc: 'Tall star-tower swing spinning riders high in the breeze.'
+    },
+    {
+      id: 'water_playground', name: 'Water Playground', cat: 'water_rides', type: 'ride',
+      price: 1350, upkeep: 22, ticketPrice: 10, capacity: 10, duration: 12, excitement: 66, quality: 85, nausea: 0,
+      size: [10, 9], model: 'water_playground', unlockRating: 0, icon: '🏖️',
+      desc: 'Splash pad with tipping bucket, mini slides & water jets.'
+    },
+    {
+      id: 'interactive_dark_ride', name: 'Interactive Dark Ride', cat: 'unique_attractions', type: 'ride',
+      price: 3750, upkeep: 52, ticketPrice: 26, capacity: 8, duration: 12, excitement: 87, quality: 90, nausea: 10,
+      size: [11, 9], model: 'interactive_dark_ride', unlockRating: 100, icon: '🎯',
+      desc: 'Indoor laser-target adventure with animated glowing scenes.'
+    },
     {
       id: 'souvenir_shop',
       cat: 'shops',
@@ -1850,8 +1907,6 @@ window.ParkCatalog = (function () {
   };
 })();
 
-
-// === models.js ===
 'use strict';
 
 // Detailed semi-realistic procedural 3D models for characters, rides, buildings & scenery.
@@ -2768,17 +2823,17 @@ window.ParkModels = (function () {
         return m;
       }
       case 'pendulum_ride': {
-        const base = addMesh(group, new THREE.CylinderGeometry(4.6, 5.0, 0.4, 24), std(0x334155, 0.65, 0.2), 0, 0.2, 0);
+        const base = addMesh(g, new THREE.CylinderGeometry(4.6, 5.0, 0.4, 24), std(0x334155, 0.65, 0.2), 0, 0.2, 0);
         // 4 A-frame support legs
         const legMat = std(0x475569, 0.4, 0.55);
         [[-3.2, -2.8], [3.2, -2.8], [-3.2, 2.8], [3.2, 2.8]].forEach(([lx, lz]) => {
-          const leg = addMesh(group, new THREE.CylinderGeometry(0.28, 0.36, 10.6, 8), legMat, lx * 0.52, 5.1, lz * 0.52);
+          const leg = addMesh(g, new THREE.CylinderGeometry(0.28, 0.36, 10.6, 8), legMat, lx * 0.52, 5.1, lz * 0.52);
           leg.rotation.z = lx > 0 ? 0.32 : -0.32;
           leg.rotation.x = lz > 0 ? -0.28 : 0.28;
         });
         const pivot = new THREE.Group();
         pivot.position.set(0, 9.6, 0);
-        group.add(pivot);
+        g.add(pivot);
         addMesh(pivot, new THREE.CylinderGeometry(0.26, 0.26, 7.2, 10), std(0xe11d48, 0.3, 0.5), 0, -3.6, 0);
         const gondola = new THREE.Group();
         gondola.position.set(0, -7.2, 0);
@@ -2793,7 +2848,7 @@ window.ParkModels = (function () {
           gondola.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'pendulum', pivot, gondola, t: 0, seats };
+        Object.assign(anim, { type: 'pendulum', pivot, gondola, t: 0, seats });
         break;
       }
       case 'mini_train':
@@ -2808,7 +2863,7 @@ window.ParkModels = (function () {
           pts.push(new THREE.Vector3(Math.cos(a) * rx, 0.14, Math.sin(a) * rz));
         }
         const curve = new THREE.CatmullRomCurve3(pts, true);
-        addMesh(group, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
+        addMesh(g, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
         const cars = [];
         const seats = [];
         const numCars = isKid ? 3 : 4;
@@ -2817,7 +2872,7 @@ window.ParkModels = (function () {
           const car = new THREE.Group();
           addMesh(car, new THREE.BoxGeometry(0.95, i === 0 ? 1.1 : 0.72, 1.5), std(colors[i % colors.length], 0.45, 0.2), 0, 0.55, 0);
           if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), std(0x1f2937, 0.5, 0.5), 0, 1.25, 0.45);
-          group.add(car);
+          g.add(car);
           cars.push(car);
           for (let k = 0; k < 2; k++) {
             const s = new THREE.Group();
@@ -2826,20 +2881,20 @@ window.ParkModels = (function () {
             seats.push(s);
           }
         }
-        group.userData.anim = { type: 'train', curve, cars, t: 0, speed: isKid ? 0.11 : 0.14, seats };
+        Object.assign(anim, { type: 'train', curve, cars, t: 0, speed: isKid ? 0.11 : 0.14, seats });
         break;
       }
       case 'playground': {
-        addMesh(group, new THREE.BoxGeometry(7.2, 0.16, 6.2), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
-        addMesh(group, new THREE.BoxGeometry(2.2, 2.2, 2.2), std(0xd97706, 0.75, 0.05), -1.6, 1.18, -0.8);
-        addMesh(group, new THREE.ConeGeometry(1.9, 1.5, 4), std(0xdc2626, 0.65, 0), -1.6, 3.0, -0.8, 0, Math.PI / 4, 0);
+        addMesh(g, new THREE.BoxGeometry(7.2, 0.16, 6.2), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
+        addMesh(g, new THREE.BoxGeometry(2.2, 2.2, 2.2), std(0xd97706, 0.75, 0.05), -1.6, 1.18, -0.8);
+        addMesh(g, new THREE.ConeGeometry(1.9, 1.5, 4), std(0xdc2626, 0.65, 0), -1.6, 3.0, -0.8, 0, Math.PI / 4, 0);
         // Slide
-        const sl = addMesh(group, new THREE.BoxGeometry(0.85, 0.14, 2.8), std(0x0ea5e9, 0.28, 0.1), -1.6, 1.0, 1.2);
+        const sl = addMesh(g, new THREE.BoxGeometry(0.85, 0.14, 2.8), std(0x0ea5e9, 0.28, 0.1), -1.6, 1.0, 1.2);
         sl.rotation.x = 0.52;
         // Spinning merry-go-round platform with seats
         const spinner = new THREE.Group();
         spinner.position.set(1.9, 0.18, 0.5);
-        group.add(spinner);
+        g.add(spinner);
         addMesh(spinner, new THREE.CylinderGeometry(1.5, 1.5, 0.18, 16), std(0x10b981, 0.4, 0.2), 0, 0.1, 0);
         const seats = [];
         for (let i = 0; i < 6; i++) {
@@ -2849,7 +2904,7 @@ window.ParkModels = (function () {
           spinner.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'playground', spinner, seats };
+        Object.assign(anim, { type: 'playground', spinner, seats });
         break;
       }
       case 'haunted_house':
@@ -2867,23 +2922,313 @@ window.ParkModels = (function () {
           motion_simulator: { w: 7.2, h: 4.8, d: 6.4, wall: 0x0f766e, roof: 0x134e4a, glow: 0x34d399 }
         };
         const th = themes[modelId];
-        addMesh(group, new THREE.BoxGeometry(th.w, th.h, th.d), std(th.wall, 0.55, 0.25), 0, th.h / 2, 0);
-        addMesh(group, new THREE.ConeGeometry(th.w * 0.58, 2.1, 4), std(th.roof, 0.65, 0.15), 0, th.h + 1.0, 0, 0, Math.PI / 4, 0);
+        addMesh(g, new THREE.BoxGeometry(th.w, th.h, th.d), std(th.wall, 0.55, 0.25), 0, th.h / 2, 0);
+        addMesh(g, new THREE.ConeGeometry(th.w * 0.58, 2.1, 4), std(th.roof, 0.65, 0.15), 0, th.h + 1.0, 0, 0, Math.PI / 4, 0);
         // Illuminated marquee beacon that rotates/pulses when boarded!
         const beacon = new THREE.Group();
         beacon.position.set(0, th.h + 1.2, th.d * 0.35);
-        group.add(beacon);
+        g.add(beacon);
         addMesh(beacon, new THREE.OctahedronGeometry(0.65, 0), std(th.glow, 0.2, 0.4, th.glow, 0.9), 0, 0, 0);
         // Front entrance arch
-        addMesh(group, new THREE.BoxGeometry(2.6, 2.6, 0.5), std(0x0f172a, 0.5, 0.3), 0, 1.3, th.d / 2 + 0.1);
+        addMesh(g, new THREE.BoxGeometry(2.6, 2.6, 0.5), std(0x0f172a, 0.5, 0.3), 0, 1.3, th.d / 2 + 0.1);
         const seats = [];
         for (let i = 0; i < 8; i++) {
           const s = new THREE.Group();
           s.position.set(-1.4 + (i % 4) * 0.95, 0.4, th.d * 0.28 + Math.floor(i / 4) * 0.65);
-          group.add(s);
+          g.add(s);
           seats.push(s);
         }
-        group.userData.anim = { type: 'dark_attraction', beacon, t: 0, seats };
+        Object.assign(anim, { type: 'dark_attraction', beacon, t: 0, seats });
+        break;
+      }
+      case 'pirate_ship': {
+        addMesh(g, new THREE.BoxGeometry(10.6, 0.35, 6.6), std(0x475569, 0.85, 0.1), 0, 0.175, 0);
+        const legMat = std(0x78350f, 0.65, 0.15);
+        [[-2.2, -2.5], [2.2, -2.5], [-2.2, 2.5], [2.2, 2.5]].forEach(([lx, lz]) => {
+          const leg = addMesh(g, new THREE.CylinderGeometry(0.22, 0.3, 8.8, 8), legMat, lx * 0.45, 4.1, lz);
+          leg.rotation.z = lx > 0 ? 0.36 : -0.36;
+        });
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 7.6, 0);
+        g.add(pivot);
+        addMesh(pivot, new THREE.CylinderGeometry(0.18, 0.18, 5.6, 8), std(0x94a3b8, 0.35, 0.6), 0, 0, 0, Math.PI / 2, 0, 0);
+        // Suspension arms
+        [-1.8, 1.8].forEach(az => addMesh(pivot, new THREE.CylinderGeometry(0.12, 0.12, 5.2, 8), std(0xd97706, 0.4, 0.4), 0, -2.6, az));
+        const ship = new THREE.Group();
+        ship.position.set(0, -5.2, 0);
+        pivot.add(ship);
+        // Hull
+        addMesh(ship, new THREE.BoxGeometry(7.2, 1.15, 2.2), std(0x92400e, 0.65, 0.1), 0, 0.4, 0);
+        addMesh(ship, new THREE.ConeGeometry(1.45, 2.2, 4), std(0x78350f, 0.65, 0.1), -4.5, 0.75, 0, 0, Math.PI / 4, Math.PI / 2);
+        addMesh(ship, new THREE.ConeGeometry(1.45, 2.2, 4), std(0x78350f, 0.65, 0.1), 4.5, 0.75, 0, 0, Math.PI / 4, -Math.PI / 2);
+        // Center mast & billowing sail
+        addMesh(ship, new THREE.CylinderGeometry(0.11, 0.14, 3.8, 8), std(0x451a03, 0.7, 0.1), 0, 2.3, 0);
+        addMesh(ship, new THREE.BoxGeometry(0.12, 2.2, 2.3), std(0xfef3c7, 0.8, 0.05), 0.1, 2.8, 0);
+        const seats = [];
+        for (let i = 0; i < 12; i++) {
+          const s = new THREE.Group();
+          s.position.set(-2.75 + (i % 6) * 1.1, 1.0, i < 6 ? -0.55 : 0.55);
+          ship.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'pirate_ship', pivot, t: 0, seats });
+        break;
+      }
+      case 'spinning_coaster': {
+        const m = buildModel('coaster_mini');
+        m.traverse(o => {
+          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0xe11d48) {
+            o.material = o.material.clone();
+            o.material.color.setHex(0x9333ea);
+          }
+        });
+        if (m.userData.anim) {
+          m.userData.anim.speed = 0.2;
+          m.userData.anim.spinCars = true;
+        }
+        return m;
+      }
+      case 'sky_loop': {
+        addMesh(g, new THREE.BoxGeometry(17.6, 0.35, 11.4), std(0x334155, 0.85, 0.1), 0, 0.175, 0);
+        // Giant vertical illuminated loop ring
+        const loopTrack = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.35, 10, 32), std(0xef4444, 0.3, 0.55));
+        loopTrack.position.set(0, 6.2, 0);
+        loopTrack.castShadow = true;
+        g.add(loopTrack);
+        const innerTrack = new THREE.Mesh(new THREE.TorusGeometry(4.65, 0.18, 8, 28), std(0xfacc15, 0.3, 0.5));
+        innerTrack.position.set(0, 6.2, 0);
+        g.add(innerTrack);
+        // Twin steel A-frame supports
+        [[-5.6, -2.5], [5.6, -2.5], [-5.6, 2.5], [5.6, 2.5]].forEach(([lx, lz]) => {
+          addMesh(g, new THREE.CylinderGeometry(0.24, 0.34, 7.6, 8), std(0x64748b, 0.45, 0.55), lx * 0.82, 3.8, lz);
+        });
+        // Station platform
+        addMesh(g, new THREE.BoxGeometry(6.5, 1.2, 3.2), std(0x1e293b, 0.6, 0.25), 0, 0.8, 3.8);
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 6.2, 0);
+        g.add(rotor);
+        const seats = [];
+        for (let i = 0; i < 4; i++) {
+          const ang = i * 0.18;
+          const car = new THREE.Group();
+          car.position.set(Math.cos(ang) * 4.9, Math.sin(ang) * 4.9, 0);
+          car.rotation.z = ang + Math.PI / 2;
+          addMesh(car, new THREE.BoxGeometry(1.15, 0.65, 1.5), std(0xfacc15, 0.3, 0.45), 0, 0, 0);
+          rotor.add(car);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.35, j === 0 ? -0.35 : 0.35);
+            car.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'sky_loop', rotor, t: 0, seats });
+        break;
+      }
+      case 'flying_saucers': {
+        addMesh(g, new THREE.CylinderGeometry(4.4, 4.6, 0.35, 24), std(0x0f172a, 0.55, 0.3), 0, 0.175, 0);
+        addMesh(g, new THREE.TorusGeometry(4.1, 0.14, 8, 28), std(0x22d3ee, 0.2, 0.5, 0x22d3ee, 0.6), 0, 0.38, 0, Math.PI / 2, 0, 0);
+        const hub = new THREE.Group();
+        hub.position.set(0, 0.35, 0);
+        g.add(hub);
+        addMesh(hub, new THREE.CylinderGeometry(0.6, 1.1, 3.2, 12), std(0x4f46e5, 0.35, 0.4), 0, 1.6, 0);
+        addMesh(hub, new THREE.OctahedronGeometry(0.7, 0), std(0x38bdf8, 0.2, 0.4, 0x38bdf8, 0.9), 0, 3.8, 0);
+        const pods = [];
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const pod = new THREE.Group();
+          pod.position.set(Math.cos(a) * 2.95, 0.55, Math.sin(a) * 2.95);
+          addMesh(pod, new THREE.CylinderGeometry(0.78, 0.92, 0.34, 14), std(i % 2 === 0 ? 0x06b6d4 : 0xa855f7, 0.3, 0.45), 0, 0, 0);
+          addMesh(pod, new THREE.SphereGeometry(0.55, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), std(0xe0f2fe, 0.15, 0.2), 0, 0.18, 0);
+          hub.add(pod);
+          pods.push(pod);
+          const s = new THREE.Group();
+          s.position.set(0, 0.28, 0);
+          pod.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'flying_saucers', hub, pods, t: 0, seats });
+        break;
+      }
+      case 'splash_battle':
+      case 'mini_log_flume': {
+        const isBattle = modelId === 'splash_battle';
+        const rx = isBattle ? 5.2 : 4.4;
+        const rz = isBattle ? 4.3 : 3.4;
+        addMesh(g, new THREE.CylinderGeometry(rx + 0.4, rx + 0.6, 0.55, 24), std(0xcbd5e1, 0.85, 0.05), 0, 0.275, 0).scale.set(1, 1, rz / rx);
+        addMesh(g, new THREE.CylinderGeometry(rx - 0.1, rx - 0.1, 0.45, 24), std(0x0ea5e9, 0.15, 0.1, { map: T.water() }), 0, 0.36, 0).scale.set(1, 1, rz / rx);
+        // Central island or splash chute
+        if (isBattle) {
+          addMesh(g, new THREE.CylinderGeometry(1.5, 1.9, 1.1, 12), std(0xd97706, 0.8, 0.1), 0, 0.65, 0);
+          addMesh(g, new THREE.ConeGeometry(0.85, 2.2, 8), std(0x38bdf8, 0.2, 0.2, 0x38bdf8, 0.4), 0, 2.2, 0);
+        } else {
+          addMesh(g, new THREE.BoxGeometry(3.2, 2.2, 1.6), std(0x78350f, 0.7, 0.1), 0, 1.2, -1.2);
+          addMesh(g, new THREE.BoxGeometry(1.8, 0.35, 3.6), std(0x38bdf8, 0.2, 0.2), 0, 1.4, 0.6, 0.52, 0, 0);
+        }
+        const ring = new THREE.Group();
+        ring.position.set(0, 0.62, 0);
+        g.add(ring);
+        const seats = [];
+        const boatCount = isBattle ? 4 : 3;
+        for (let i = 0; i < boatCount; i++) {
+          const a = (i / boatCount) * Math.PI * 2;
+          const boat = new THREE.Group();
+          boat.position.set(Math.cos(a) * (rx * 0.66), 0, Math.sin(a) * (rz * 0.66));
+          boat.rotation.y = -a;
+          addMesh(boat, new THREE.BoxGeometry(1.3, 0.45, 2.0), std(isBattle ? 0xf97316 : 0x78350f, 0.45, 0.15), 0, 0.1, 0);
+          ring.add(boat);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.32, j === 0 ? -0.4 : 0.4);
+            boat.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'splash_battle', ring, t: 0, seats });
+        break;
+      }
+      case 'haunted_train': {
+        addMesh(g, new THREE.BoxGeometry(11.6, 0.28, 8.6), std(0x1e1b4b, 0.9, 0.05), 0, 0.14, 0);
+        const pts = [];
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(a) * 4.5, 0.42, Math.sin(a) * 3.1));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts, true);
+        const trackMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.16, 6, true), std(0x64748b, 0.5, 0.5));
+        g.add(trackMesh);
+        // Haunted gothic arch & pumpkins
+        addMesh(g, new THREE.BoxGeometry(1.2, 3.2, 1.0), std(0x312e81, 0.7, 0.15), -2.2, 1.6, -3.1);
+        addMesh(g, new THREE.BoxGeometry(1.2, 3.2, 1.0), std(0x312e81, 0.7, 0.15), 2.2, 1.6, -3.1);
+        addMesh(g, new THREE.BoxGeometry(5.6, 0.7, 1.1), std(0x4c1d95, 0.6, 0.2, 0xa855f7, 0.4), 0, 3.2, -3.1);
+        addMesh(g, new THREE.SphereGeometry(0.45, 8, 8), std(0xf97316, 0.6, 0.1, 0xf97316, 0.55), 0, 0.6, 0);
+        const cars = [];
+        const seats = [];
+        for (let i = 0; i < 4; i++) {
+          const car = new THREE.Group();
+          addMesh(car, new THREE.BoxGeometry(1.05, 0.85, 1.6), std(i === 0 ? 0x1e293b : 0x581c87, 0.5, 0.25), 0, 0.42, 0);
+          if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.18, 0.24, 0.7, 8), std(0x0f172a, 0.4, 0.6), 0, 1.1, 0.45);
+          g.add(car);
+          cars.push(car);
+          for (let j = 0; j < 2; j++) {
+            const s = new THREE.Group();
+            s.position.set(0, 0.5, j === 0 ? -0.35 : 0.35);
+            car.add(s);
+            seats.push(s);
+          }
+        }
+        Object.assign(anim, { type: 'train', curve, cars, t: 0, speed: 0.13, seats });
+        break;
+      }
+      case 'enterprise_ride': {
+        addMesh(g, new THREE.CylinderGeometry(4.9, 5.2, 0.38, 24), std(0x334155, 0.8, 0.15), 0, 0.19, 0);
+        addMesh(g, new THREE.BoxGeometry(2.0, 2.2, 2.6), std(0x475569, 0.5, 0.45), 0, 1.2, 0);
+        const tiltPivot = new THREE.Group();
+        tiltPivot.position.set(0, 2.3, 0);
+        g.add(tiltPivot);
+        const wheel = new THREE.Group();
+        tiltPivot.add(wheel);
+        addMesh(wheel, new THREE.TorusGeometry(3.8, 0.26, 8, 24), std(0xf43f5e, 0.3, 0.5), 0, 0, 0, Math.PI / 2, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          const spoke = addMesh(wheel, new THREE.CylinderGeometry(0.08, 0.08, 3.8, 6), std(0xe2e8f0, 0.3, 0.6), Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9);
+          spoke.rotation.z = Math.PI / 2;
+          spoke.rotation.y = -a;
+          const pod = new THREE.Group();
+          pod.position.set(Math.cos(a) * 3.8, 0, Math.sin(a) * 3.8);
+          addMesh(pod, new THREE.BoxGeometry(0.85, 0.65, 1.0), std(i % 2 === 0 ? 0xfacc15 : 0x38bdf8, 0.3, 0.4), 0, 0, 0);
+          wheel.add(pod);
+          seats.push(pod);
+        }
+        Object.assign(anim, { type: 'enterprise', tiltPivot, wheel, t: 0, seats });
+        break;
+      }
+      case 'top_spin': {
+        addMesh(g, new THREE.BoxGeometry(9.6, 0.35, 7.6), std(0x1e293b, 0.85, 0.15), 0, 0.175, 0);
+        // Twin support towers
+        [-3.4, 3.4].forEach(tx => {
+          addMesh(g, new THREE.BoxGeometry(1.1, 6.2, 1.8), std(0x475569, 0.45, 0.5), tx, 3.1, 0);
+        });
+        const armPivot = new THREE.Group();
+        armPivot.position.set(0, 5.4, 0);
+        g.add(armPivot);
+        [-2.75, 2.75].forEach(ax => {
+          addMesh(armPivot, new THREE.BoxGeometry(0.45, 4.4, 0.55), std(0xe11d48, 0.35, 0.45), ax, -2.0, 0);
+        });
+        const gondolaPivot = new THREE.Group();
+        gondolaPivot.position.set(0, -4.0, 0);
+        armPivot.add(gondolaPivot);
+        addMesh(gondolaPivot, new THREE.BoxGeometry(5.2, 0.75, 1.25), std(0x0ea5e9, 0.3, 0.45), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 10; i++) {
+          const s = new THREE.Group();
+          s.position.set(-2.15 + (i % 5) * 1.07, 0.45, i < 5 ? -0.3 : 0.3);
+          gondolaPivot.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'top_spin', armPivot, gondolaPivot, t: 0, seats });
+        break;
+      }
+      case 'sky_swing': {
+        addMesh(g, new THREE.CylinderGeometry(4.4, 4.8, 0.4, 20), std(0x334155, 0.8, 0.15), 0, 0.2, 0);
+        addMesh(g, new THREE.CylinderGeometry(0.75, 1.25, 13.5, 12), std(0xf8fafc, 0.4, 0.35), 0, 6.8, 0);
+        addMesh(g, new THREE.OctahedronGeometry(1.1, 0), std(0xfacc15, 0.25, 0.45, 0xfacc15, 0.6), 0, 14.2, 0);
+        const carriage = new THREE.Group();
+        carriage.position.set(0, 6.5, 0);
+        g.add(carriage);
+        addMesh(carriage, new THREE.TorusGeometry(2.8, 0.22, 8, 24), std(0x0ea5e9, 0.3, 0.45), 0, 0, 0, Math.PI / 2, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const ch = new THREE.Group();
+          ch.position.set(Math.cos(a) * 3.1, -1.3, Math.sin(a) * 3.1);
+          addMesh(ch, new THREE.CylinderGeometry(0.04, 0.04, 1.6, 4), std(0xcbd5e1, 0.3, 0.6), 0, 0.8, 0);
+          addMesh(ch, new THREE.BoxGeometry(0.65, 0.55, 0.65), std(i % 2 === 0 ? 0xf43f5e : 0x22c55e, 0.35, 0.25), 0, 0, 0);
+          carriage.add(ch);
+          seats.push(ch);
+        }
+        Object.assign(anim, { type: 'sky_swing', carriage, t: 0, seats });
+        break;
+      }
+      case 'water_playground': {
+        addMesh(g, new THREE.BoxGeometry(9.6, 0.26, 8.6), std(0x38bdf8, 0.15, 0.1, { map: T.water() }), 0, 0.13, 0);
+        addMesh(g, new THREE.BoxGeometry(3.0, 2.8, 3.0), std(0xfacc15, 0.45, 0.1), 0, 1.5, -0.8);
+        // Twin mini slides
+        addMesh(g, new THREE.BoxGeometry(1.0, 0.25, 3.2), std(0xef4444, 0.35, 0.15), -1.8, 1.2, 0.8, 0.48, -0.35, 0);
+        addMesh(g, new THREE.BoxGeometry(1.0, 0.25, 3.2), std(0x22c55e, 0.35, 0.15), 1.8, 1.2, 0.8, 0.48, 0.35, 0);
+        const spinner = new THREE.Group();
+        spinner.position.set(0, 3.9, -0.8);
+        g.add(spinner);
+        addMesh(spinner, new THREE.CylinderGeometry(0.65, 0.48, 1.0, 12), std(0xf97316, 0.35, 0.2), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 10; i++) {
+          const s = new THREE.Group();
+          s.position.set(-3.4 + (i % 5) * 1.7, 0.28, i < 5 ? 2.4 : -2.6);
+          g.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'water_playground', spinner, t: 0, seats });
+        break;
+      }
+      case 'interactive_dark_ride': {
+        addMesh(g, new THREE.BoxGeometry(9.8, 5.2, 7.8), std(0x0f172a, 0.45, 0.35), 0, 2.6, 0);
+        addMesh(g, new THREE.BoxGeometry(10.2, 0.4, 8.2), std(0x06b6d4, 0.25, 0.4, 0x06b6d4, 0.6), 0, 5.2, 0);
+        addMesh(g, new THREE.BoxGeometry(3.2, 2.9, 0.55), std(0x1e293b, 0.4, 0.4), 0, 1.45, 4.0);
+        const beacon = new THREE.Group();
+        beacon.position.set(0, 6.4, 3.0);
+        g.add(beacon);
+        addMesh(beacon, new THREE.TorusGeometry(0.9, 0.16, 8, 20), std(0xf43f5e, 0.2, 0.4, 0xf43f5e, 0.9), 0, 0, 0);
+        addMesh(beacon, new THREE.SphereGeometry(0.32, 10, 8), std(0x22d3ee, 0.2, 0.4, 0x22d3ee, 0.95), 0, 0, 0);
+        const seats = [];
+        for (let i = 0; i < 8; i++) {
+          const s = new THREE.Group();
+          s.position.set(-1.5 + (i % 4) * 1.0, 0.4, 2.4 + Math.floor(i / 4) * 0.7);
+          g.add(s);
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'dark_attraction', beacon, t: 0, seats });
         break;
       }
       default: {
@@ -3004,6 +3349,33 @@ window.ParkModels = (function () {
       });
     } else if (a.type === 'playground') {
       a.spinner.rotation.y += dt * 1.15;
+    } else if (a.type === 'pirate_ship') {
+      a.t = (a.t || 0) + dt * 1.75;
+      a.pivot.rotation.z = Math.sin(a.t) * 1.05;
+    } else if (a.type === 'sky_loop') {
+      a.t = (a.t || 0) + dt * 2.1;
+      a.rotor.rotation.z = a.t;
+    } else if (a.type === 'flying_saucers') {
+      a.t = (a.t || 0) + dt * 1.65;
+      a.hub.rotation.y += dt * 1.5;
+      a.pods.forEach((p, idx) => { p.rotation.y -= dt * 2.2; p.position.y = 0.55 + Math.sin(a.t * 2 + idx) * 0.22; });
+    } else if (a.type === 'splash_battle') {
+      a.ring.rotation.y += dt * 0.72;
+    } else if (a.type === 'enterprise') {
+      a.t = (a.t || 0) + dt * 0.45;
+      a.wheel.rotation.y += dt * 2.4;
+      a.tiltPivot.rotation.z = (0.5 - 0.5 * Math.cos(a.t)) * 1.08;
+    } else if (a.type === 'top_spin') {
+      a.t = (a.t || 0) + dt * 1.45;
+      a.armPivot.rotation.x = Math.sin(a.t * 0.7) * 1.1;
+      a.gondolaPivot.rotation.x = a.t * 1.8;
+    } else if (a.type === 'sky_swing') {
+      a.t = (a.t || 0) + dt * 0.65;
+      a.carriage.rotation.y += dt * 1.85;
+      a.carriage.position.y = 5.5 + (0.5 + 0.5 * Math.sin(a.t)) * 5.8;
+    } else if (a.type === 'water_playground') {
+      a.t = (a.t || 0) + dt * 1.3;
+      a.spinner.rotation.z = Math.sin(a.t) * 0.85;
     } else if (a.type === 'dark_attraction') {
       a.t = (a.t || 0) + dt * 2.6;
       a.beacon.rotation.y += dt * 2.2;
@@ -3022,8 +3394,6 @@ window.ParkModels = (function () {
   };
 })();
 
-
-// === engine.js ===
 'use strict';
 
 (function () {
@@ -3032,14 +3402,17 @@ window.ParkModels = (function () {
   const Mod = window.ParkModels;
 
   const LAND_EXPANSIONS = [
-    { level: 0, half: 20, sizeLabel: '40m × 40m',   price: 0,     unlockRating: 10 },
-    { level: 1, half: 28, sizeLabel: '56m × 56m',   price: 3500,  unlockRating: 50 },
-    { level: 2, half: 36, sizeLabel: '72m × 72m',   price: 7500,  unlockRating: 100 },
-    { level: 3, half: 44, sizeLabel: '88m × 88m',   price: 14000, unlockRating: 150 },
-    { level: 4, half: 52, sizeLabel: '104m × 104m', price: 24000, unlockRating: 200 },
-    { level: 5, half: 58, sizeLabel: '116m × 116m', price: 36000, unlockRating: 250 }
+    { level: 0, half: 26, sizeLabel: '52m × 52m',   price: 0,     unlockRating: 10 },
+    { level: 1, half: 36, sizeLabel: '72m × 72m',   price: 3500,  unlockRating: 50 },
+    { level: 2, half: 46, sizeLabel: '92m × 92m',   price: 7500,  unlockRating: 100 },
+    { level: 3, half: 56, sizeLabel: '112m × 112m', price: 14000, unlockRating: 150 },
+    { level: 4, half: 66, sizeLabel: '132m × 132m', price: 24000, unlockRating: 200 },
+    { level: 5, half: 76, sizeLabel: '152m × 152m', price: 36000, unlockRating: 250 }
   ];
-  let PARK_HALF = 20; // Starts small (40m x 40m) — expand by earning & buying land!
+  const BILLING_INTERVAL_SEC = 300; // 5 minutes between salary & upkeep charges
+  const CITY_AVENUE_Z = 86;
+  const CITY_SIDEWALK_Z = 78;
+  let PARK_HALF = 26; // Starts at 52m x 52m — expand up to 152m x 152m!
   const STORAGE_KEY = 'grand_vista_park_save_v1';
 
   // ---------- PERSISTENT PLAYER IDENTITY ----------
@@ -3083,7 +3456,7 @@ window.ParkModels = (function () {
     isParkFull: false,
     ratingBreakdown: {},
     expansionLevel: 0,
-    parkHalf: 20,
+    parkHalf: 26,
     dailyIncome: { tickets: 0, rides: 0, food: 0, shops: 0 },
     dailyExpenses: { upkeep: 0, salaries: 0 },
     items: [], // { uid, id, x, z, rotY, level, priceOverride, isOpen, broken, wear, rating, ratingCount, revenue, totalGuests }
@@ -3132,7 +3505,7 @@ window.ParkModels = (function () {
   scene.background = new THREE.Color(0x7cc4f5);
   scene.fog = new THREE.FogExp2(0xc4e5f7, 0.0032);
 
-  const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.5, 380);
+  const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.5, 1800);
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.78);
@@ -3144,7 +3517,7 @@ window.ParkModels = (function () {
   sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 210;
-  const sc = 56;
+  const sc = 86;
   sunLight.shadow.camera.left = -sc;
   sunLight.shadow.camera.right = sc;
   sunLight.shadow.camera.top = sc;
@@ -3270,6 +3643,108 @@ window.ParkModels = (function () {
   const remoteGroup = new THREE.Group();
   scene.add(remoteGroup);
 
+  // Shared room map: each member's park is rendered in its own permanent plot.
+  const sharedWorldGroup = new THREE.Group();
+  scene.add(sharedWorldGroup);
+  let sharedWorldSignature = '';
+  function getLocalPlotOffset() {
+    const me = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === state.playerId) : null;
+    return { x: me ? Number(me.plotX) || 0 : 0, z: me ? Number(me.plotZ) || 0 : 0 };
+  }
+  function rebuildSharedWorld() {
+    while (sharedWorldGroup.children.length) sharedWorldGroup.remove(sharedWorldGroup.children[0]);
+    const localOffset = getLocalPlotOffset();
+    const members = roomInfo && Array.isArray(roomInfo.members) ? roomInfo.members : [];
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 });
+    members.forEach(member => {
+      if (member.playerId === state.playerId) return;
+      const dx = (Number(member.plotX) || 0) - localOffset.x;
+      const dz = (Number(member.plotZ) || 0) - localOffset.z;
+      const data = member.parkData || {};
+      const half = Math.max(20, Math.min(58, Number(data.parkHalf) || 20));
+      const plot = new THREE.Group();
+      plot.position.set(dx, 0, dz);
+      const grass = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), new THREE.MeshStandardMaterial({ color: 0x68a84f, roughness: 1 }));
+      grass.rotation.x = -Math.PI / 2; grass.position.y = -0.035; grass.receiveShadow = true; plot.add(grass);
+      const borderParts = [
+        [0, 0.42, -half, half * 2 + 1, 0.18, 0.35],
+        [0, 0.42, half, half * 2 + 1, 0.18, 0.35],
+        [-half, 0.42, 0, 0.35, 0.18, half * 2 + 1],
+        [half, 0.42, 0, 0.35, 0.18, half * 2 + 1]
+      ];
+      borderParts.forEach(([x, y, z, w, h, d]) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), edgeMat);
+        rail.position.set(x, y, z); plot.add(rail);
+      });
+      const title = Mod.createNameTag(member.parkName || member.name || 'Friend Park', 'rgba(15,23,42,0.82)');
+      title.position.set(0, 5.2, -half - 5); plot.add(title);
+      (Array.isArray(data.items) ? data.items : []).forEach(item => {
+        const def = Cat.getItem(item.id);
+        if (!def) return;
+        try {
+          const model = Mod.buildModel(def.model);
+          model.position.set(Number(item.x) || 0, 0, Number(item.z) || 0);
+          model.rotation.y = Number(item.rotY) || 0;
+          if (item.level > 1) model.scale.setScalar(1 + (item.level - 1) * 0.08);
+          plot.add(model);
+        } catch (_e) {}
+      });
+      sharedWorldGroup.add(plot);
+    });
+
+    // Build a connected street grid between adjacent member plots.
+    // Park building coordinates stay local to each owner; this layer uses
+    // stable room-wide plot coordinates for the roads between properties.
+    const membersBySlot = new Map(members.map(m => [Number(m.plotSlot), m]));
+    const plotHalf = member => Math.max(20, Math.min(58, Number(member && member.parkData && member.parkData.parkHalf) || 20));
+    const roadSurfaceMat = new THREE.MeshStandardMaterial({ color: 0x3f4b59, roughness: 0.98 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.9 });
+    const laneMat = new THREE.MeshStandardMaterial({ color: 0xf4d35e, roughness: 0.8 });
+    function addStreetBetween(a, b, horizontal) {
+      const ax = (Number(a.plotX) || 0) - localOffset.x;
+      const az = (Number(a.plotZ) || 0) - localOffset.z;
+      const bx = (Number(b.plotX) || 0) - localOffset.x;
+      const bz = (Number(b.plotZ) || 0) - localOffset.z;
+      const gap = Math.max(12, Math.hypot(bx - ax, bz - az) - plotHalf(a) - plotHalf(b));
+      const midX = (ax + bx) / 2;
+      const midZ = (az + bz) / 2;
+      const road = new THREE.Mesh(
+        new THREE.BoxGeometry(horizontal ? gap : 11, 0.06, horizontal ? 11 : gap),
+        roadSurfaceMat
+      );
+      road.position.set(midX, -0.02, midZ);
+      sharedWorldGroup.add(road);
+      for (const side of [-1, 1]) {
+        const sidewalk = new THREE.Mesh(
+          new THREE.BoxGeometry(horizontal ? gap : 2.2, 0.075, horizontal ? 2.2 : gap),
+          sidewalkMat
+        );
+        sidewalk.position.set(midX + (horizontal ? 0 : side * 6.6), 0.005, midZ + (horizontal ? side * 6.6 : 0));
+        sharedWorldGroup.add(sidewalk);
+      }
+      const dash = new THREE.Mesh(
+        new THREE.BoxGeometry(horizontal ? Math.min(5, gap * 0.35) : 0.22, 0.025, horizontal ? 0.22 : Math.min(5, gap * 0.35)),
+        laneMat
+      );
+      dash.position.set(midX, 0.018, midZ);
+      sharedWorldGroup.add(dash);
+    }
+    members.forEach(member => {
+      const slot = Number(member.plotSlot);
+      const right = membersBySlot.get(slot + 1);
+      const below = membersBySlot.get(slot + 5);
+      if (right && slot % 5 !== 4) addStreetBetween(member, right, true);
+      if (below) addStreetBetween(member, below, false);
+    });
+
+    sharedWorldSignature = members.map(m => `${m.playerId}:${m.plotSlot}:${m.plotX}:${m.plotZ}:${m.parkData && m.parkData.updatedAt || 0}`).join('|');
+    // Reposition remote players using the same plot offsets as the shared map.
+    remoteAvatars.forEach((entry, pid) => {
+      const m = members.find(x => x.playerId === pid);
+      if (m && !entry.worldPosition) entry.offset = { x: (Number(m.plotX) || 0) - localOffset.x, z: (Number(m.plotZ) || 0) - localOffset.z };
+    });
+  }
+
   const cityHouses = []; // { id, x, z, insideX, insideZ, doorX, doorZ, doorPivot, doorOpenTimer, sidewalkX, sidewalkZ, nextDepartAt, departCooldown }
   let simClock = 0;
   let tabHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
@@ -3329,9 +3804,9 @@ window.ParkModels = (function () {
   function buildEnvironment() {
     rebuildPlotGeometry(PARK_HALF);
 
-    // Continuous textured outer world terrain extending 420m x 420m seamlessly at y = -0.04
-    const outerMat = new THREE.MeshStandardMaterial({ map: Tex.grass(46), color: 0xdff2d8, roughness: 0.98, metalness: 0.0 });
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), outerMat);
+    // Continuous textured outer world terrain extending 680m x 680m seamlessly at y = -0.04
+    const outerMat = new THREE.MeshStandardMaterial({ map: Tex.grass(68), color: 0xdff2d8, roughness: 0.98, metalness: 0.0 });
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(680, 680), outerMat);
     outer.rotation.x = -Math.PI / 2;
     outer.position.y = -0.04;
     outer.receiveShadow = true;
@@ -3340,40 +3815,40 @@ window.ParkModels = (function () {
     // Outer East-West Avenue Highway & Concrete Sidewalks right outside the max park south edge
     const roadMat = new THREE.MeshStandardMaterial({ map: Tex.asphalt(), roughness: 0.92 });
     const walkMat = new THREE.MeshStandardMaterial({ map: Tex.stonePath(), roughness: 0.88 });
-    const avenue = new THREE.Mesh(new THREE.PlaneGeometry(260, 12), roadMat);
+    const avenue = new THREE.Mesh(new THREE.PlaneGeometry(320, 12), roadMat);
     avenue.rotation.x = -Math.PI / 2;
-    avenue.position.set(0, -0.01, 66);
+    avenue.position.set(0, -0.01, CITY_AVENUE_Z);
     avenue.receiveShadow = true;
     scene.add(avenue);
 
-    [58.2, 73.8].forEach(zPos => {
-      const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(260, 3.6), walkMat);
+    [CITY_AVENUE_Z - 7.8, CITY_AVENUE_Z + 7.8].forEach(zPos => {
+      const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(320, 3.6), walkMat);
       sidewalk.rotation.x = -Math.PI / 2;
       sidewalk.position.set(0, -0.005, zPos);
       sidewalk.receiveShadow = true;
       scene.add(sidewalk);
     });
 
-    // Outer connector promenade linking the park apron seamlessly to the avenue
-    const connector = new THREE.Mesh(new THREE.PlaneGeometry(14, 42), walkMat);
+    // Outer connector promenade linking the park apron seamlessly to the avenue at every expansion level
+    const connector = new THREE.Mesh(new THREE.PlaneGeometry(14, 62), walkMat);
     connector.rotation.x = -Math.PI / 2;
-    connector.position.set(0, -0.015, 41);
+    connector.position.set(0, -0.015, 51);
     connector.receiveShadow = true;
     scene.add(connector);
 
     // Outer avenue street lamps (grounded firmly at y = 0)
-    for (let lx = -90; lx <= 90; lx += 20) {
+    for (let lx = -110; lx <= 110; lx += 22) {
       if (Math.abs(lx) < 10) continue;
       const lamp = Mod.buildModel('lamp_post');
-      lamp.position.set(lx, -0.02, 57.5);
+      lamp.position.set(lx, -0.02, CITY_AVENUE_Z - 8.4);
       scene.add(lamp);
     }
 
-    // Surrounding scenic rolling hills firmly anchored into ground (no floating!)
+    // Surrounding scenic rolling hills placed safely well outside the 152m x 152m expanded park & neighborhood
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.98 });
     const hillSpots = [
-      [-115, -108, 44, 18], [0, -132, 56, 22], [118, -102, 46, 19],
-      [-128, 12, 40, 16], [134, 22, 44, 18], [-98, 118, 38, 14], [104, 116, 40, 15]
+      [-165, -158, 48, 22], [0, -182, 62, 26], [172, -152, 50, 23],
+      [-186, 12, 44, 19], [198, 24, 46, 20], [-148, 168, 42, 16], [156, 166, 44, 17]
     ];
     hillSpots.forEach(([x, z, r, h]) => {
       const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hillMat);
@@ -3383,20 +3858,20 @@ window.ParkModels = (function () {
       scene.add(hill);
     });
 
-    // Scenic distant lake with concrete shoreline bank (right side)
+    // Scenic distant lake with concrete shoreline bank (safely east of expanded park)
     const bank = new THREE.Mesh(
       new THREE.CircleGeometry(30.5, 36),
       new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.95 })
     );
     bank.rotation.x = -Math.PI / 2;
-    bank.position.set(92, -0.025, -24);
+    bank.position.set(132, -0.025, -30);
     scene.add(bank);
     const lake = new THREE.Mesh(
       new THREE.CircleGeometry(28.5, 36),
       new THREE.MeshStandardMaterial({ map: Tex.water(), roughness: 0.14, metalness: 0.18 })
     );
     lake.rotation.x = -Math.PI / 2;
-    lake.position.set(92, -0.01, -24);
+    lake.position.set(132, -0.01, -30);
     scene.add(lake);
 
     // Distant grounded neighborhood buildings / resort cottages beyond the avenue
@@ -3426,28 +3901,28 @@ window.ParkModels = (function () {
 
     // Living Residential Neighborhood Streets & 12 Detailed Houses (with doors, windows, roofs & gardens)
     const houseDefs = [
-      // South residential street (facing North toward avenue sidewalk z=73.8)
-      { x: -56, z: 86, rotY: Math.PI, wall: '#fef3c7', roof: '#b91c1c' },
-      { x: -38, z: 86, rotY: Math.PI, wall: '#e0f2fe', roof: '#1e3a8a' },
-      { x: -20, z: 86, rotY: Math.PI, wall: '#fce7f3', roof: '#9d174d' },
-      { x: 20,  z: 86, rotY: Math.PI, wall: '#ffedd5', roof: '#c2410c' },
-      { x: 38,  z: 86, rotY: Math.PI, wall: '#f1f5f9', roof: '#0f766e' },
-      { x: 56,  z: 86, rotY: Math.PI, wall: '#fef9c3', roof: '#78350f' },
-      // West residential street (facing East toward park)
-      { x: -74, z: -20, rotY: Math.PI / 2, wall: '#f8fafc', roof: '#1e3a8a' },
-      { x: -74, z: 0,   rotY: Math.PI / 2, wall: '#ffedd5', roof: '#9a3412' },
-      { x: -74, z: 20,  rotY: Math.PI / 2, wall: '#dcfce7', roof: '#166534' },
-      { x: -74, z: 40,  rotY: Math.PI / 2, wall: '#fef3c7', roof: '#b45309' },
-      // East residential street (south of scenic lake, facing West toward park)
-      { x: 74,  z: 20,  rotY: -Math.PI / 2, wall: '#e0f2fe', roof: '#0369a1' },
-      { x: 74,  z: 40,  rotY: -Math.PI / 2, wall: '#fce7f3', roof: '#86198f' }
+      // South residential street (facing North toward avenue sidewalk z=93.8)
+      { x: -60, z: 106, rotY: Math.PI, wall: '#fef3c7', roof: '#b91c1c' },
+      { x: -40, z: 106, rotY: Math.PI, wall: '#e0f2fe', roof: '#1e3a8a' },
+      { x: -20, z: 106, rotY: Math.PI, wall: '#fce7f3', roof: '#9d174d' },
+      { x: 20,  z: 106, rotY: Math.PI, wall: '#ffedd5', roof: '#c2410c' },
+      { x: 40,  z: 106, rotY: Math.PI, wall: '#f1f5f9', roof: '#0f766e' },
+      { x: 60,  z: 106, rotY: Math.PI, wall: '#fef9c3', roof: '#78350f' },
+      // West residential street (safely west of expanded 152m park)
+      { x: -98, z: -24, rotY: Math.PI / 2, wall: '#f8fafc', roof: '#1e3a8a' },
+      { x: -98, z: 0,   rotY: Math.PI / 2, wall: '#ffedd5', roof: '#9a3412' },
+      { x: -98, z: 24,  rotY: Math.PI / 2, wall: '#dcfce7', roof: '#166534' },
+      { x: -98, z: 48,  rotY: Math.PI / 2, wall: '#fef3c7', roof: '#b45309' },
+      // East residential street (south of scenic lake, east of expanded park)
+      { x: 98,  z: 24,  rotY: -Math.PI / 2, wall: '#e0f2fe', roof: '#0369a1' },
+      { x: 98,  z: 48,  rotY: -Math.PI / 2, wall: '#fce7f3', roof: '#86198f' }
     ];
 
     // Neighborhood connector sidewalks linking West & East streets straight to the main boulevard
-    [-64, 64].forEach(sx => {
-      const sw = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 96), walkMat);
+    [-86, 86].forEach(sx => {
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 128), walkMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.position.set(sx, -0.008, 18);
+      sw.position.set(sx, -0.008, 22);
       sw.receiveShadow = true;
       scene.add(sw);
     });
@@ -3531,22 +4006,25 @@ window.ParkModels = (function () {
         doorZ,
         doorPivot,
         doorOpenTimer: 0,
-        sidewalkX: Math.abs(hd.x) > 65 ? (hd.x > 0 ? 64 : -64) : hd.x,
-        sidewalkZ: 60,
+        sidewalkX: Math.abs(hd.x) > 88 ? (hd.x > 0 ? 86 : -86) : hd.x,
+        sidewalkZ: CITY_SIDEWALK_Z,
         nextDepartAt: (hIdx % 4) * 2.2 + Math.random() * 1.5,
         departCooldown: 9 + (hIdx % 5) * 2.5
       });
     });
 
     // Outer lush forest planted FIRMLY into ground (y = -0.04 so trunk never floats!)
-    for (let i = 0; i < 54; i++) {
-      const ang = (i / 54) * Math.PI * 2;
-      const dist = 62 + (i % 4) * 9;
+    for (let i = 0; i < 72; i++) {
+      const ang = (i / 72) * Math.PI * 2;
+      const dist = 104 + (i % 4) * 10;
       const tx = Math.cos(ang) * dist;
       const tz = Math.sin(ang) * dist;
-      if (tx > 58 && tz < 10 && tz > -58) continue;
-      if (tz > 54 && tz < 78) continue;
-      if (Math.abs(tx) < 12 && tz > 45 && tz < 85) continue;
+      // Keep park plot, avenue, lake & hills clear of overlapping trees
+      if (Math.abs(tx) < 92 && Math.abs(tz) < 92) continue;
+      if (tz > CITY_AVENUE_Z - 14 && tz < CITY_AVENUE_Z + 14) continue;
+      if (Math.abs(tx) < 14 && tz > 65 && tz < 120) continue;
+      if (Math.hypot(tx - 132, tz + 30) < 38) continue;
+      if (hillSpots.some(([hx, hz, hr]) => Math.hypot(tx - hx, tz - hz) < hr * 1.15)) continue;
       const tree = Mod.buildModel(i % 3 === 0 ? 'tree_palm' : 'tree_oak');
       tree.position.set(tx, -0.04, tz);
       tree.scale.setScalar(1.0 + (i % 3) * 0.25);
@@ -3575,11 +4053,36 @@ window.ParkModels = (function () {
   }
   buildEnvironment();
 
+  // ---------- SIMPLE DRIVEABLE CAR (LOCAL + REMOTE) ----------
+  function createDriveCar(color = '#0f766e') {
+    const car = new THREE.Group();
+    const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.28 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x172033, roughness: 0.55 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9bdcf5, roughness: 0.18, metalness: 0.12 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.62, 3.65), paint);
+    body.position.y = 0.72; body.castShadow = true; car.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.68, 1.72), glass);
+    cabin.position.set(0, 1.28, -0.12); cabin.castShadow = true; car.add(cabin);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 1.78), paint);
+    roof.position.set(0, 1.64, -0.12); car.add(roof);
+    const wheelGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.28, 14);
+    [[-1.08,0.48,1.12],[1.08,0.48,1.12],[-1.08,0.48,-1.12],[1.08,0.48,-1.12]].forEach(([x,y,z])=>{
+      const w = new THREE.Mesh(wheelGeo, dark); w.rotation.z = Math.PI/2; w.position.set(x,y,z); w.castShadow = true; car.add(w);
+    });
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.18,0.2,0.18), dark);
+    bumper.position.set(0,0.52,1.84); car.add(bumper);
+    car.userData.isDriveCar = true;
+    return car;
+  }
+
   // ---------- PLAYER CHARACTER ----------
   const playerMesh = Mod.createHuman({ gender: 'male', shirtColor: state.shirtColor, hatColor: '#f59e0b' });
   playerMesh.position.set(0, 0, 12);
   playerMesh.rotation.y = Math.PI;
   scene.add(playerMesh);
+  const playerCar = createDriveCar('#0f766e');
+  playerCar.visible = false;
+  scene.add(playerCar);
   const playerNameTag = Mod.createNameTag(state.playerName, 'rgba(37,99,235,0.85)');
   playerNameTag.position.set(0, 2.25, 0);
   playerMesh.add(playerNameTag);
@@ -3589,7 +4092,8 @@ window.ParkModels = (function () {
     z: 12,
     rotY: Math.PI,
     speed: 0,
-    ridingId: null
+    ridingId: null,
+    driving: false
   };
 
   // ---------- REAL PHYSICAL RIDE ATTACHMENT (PLAYER & VISITORS) ----------
@@ -3832,11 +4336,12 @@ window.ParkModels = (function () {
     const hw = (def.size[0] * cos + def.size[1] * sin) / 2;
     const hd = (def.size[0] * sin + def.size[1] * cos) / 2;
 
-    if (x - hw < -PARK_HALF + 0.5 || x + hw > PARK_HALF - 0.5 || z - hd < -PARK_HALF + 0.5 || z + hd > PARK_HALF - 0.5) {
+    if (x - hw < -PARK_HALF + 0.25 || x + hw > PARK_HALF - 0.25 || z - hd < -PARK_HALF + 0.25 || z + hd > PARK_HALF - 0.25) {
       return false;
     }
 
-    // Paths can sit near non-path items cleanly; check overlaps strictly for buildings
+    // Allow placing rides & buildings snugly beside paths without false overlap blocking
+    const isSmallProp = (d) => d.type === 'bench' || d.type === 'trash' || d.id === 'lamp_post' || d.id === 'flower_bed';
     for (const it of state.items) {
       if (it.uid === ignoreUid) continue;
       const other = Cat.getItem(it.id);
@@ -3849,7 +4354,9 @@ window.ParkModels = (function () {
       const ohw = (other.size[0] * oc + other.size[1] * os) / 2;
       const ohd = (other.size[0] * os + other.size[1] * oc) / 2;
 
-      const gap = (def.type === 'path' && other.type === 'path') ? -0.15 : 0.15;
+      let gap = 0.08;
+      if (def.type === 'path' && other.type === 'path') gap = -0.15;
+      else if (isSmallProp(def) || isSmallProp(other)) gap = -0.05;
       if (Math.abs(x - it.x) < (hw + ohw + gap) && Math.abs(z - it.z) < (hd + ohd + gap)) {
         return false;
       }
@@ -3867,20 +4374,25 @@ window.ParkModels = (function () {
     document.getElementById('build-drawer').classList.remove('show');
 
     const mesh = Mod.buildModel(itemDef.model);
-    mesh.position.set(
-      movingItem ? movingItem.x : playerState.x,
-      0.08,
-      movingItem ? movingItem.z : playerState.z - 5
-    );
+    const spawnX = movingItem ? movingItem.x : Math.max(-PARK_HALF + 4, Math.min(PARK_HALF - 4, playerState.x));
+    const spawnZ = movingItem ? movingItem.z : Math.max(-PARK_HALF + 4, Math.min(PARK_HALF - 4, playerState.z - 6));
+    mesh.position.set(spawnX, 0.08, spawnZ);
     mesh.rotation.y = movingItem ? (movingItem.rotY || 0) : 0;
 
-    // Tint ring indicating valid (green) or blocked (red)
+    // Flat rectangular footprint pad + ring tinted green (valid) or red (blocked)
+    const footGeo = new THREE.PlaneGeometry(itemDef.size[0], itemDef.size[1]);
+    const footMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.32, depthWrite: false });
+    const footprint = new THREE.Mesh(footGeo, footMat);
+    footprint.rotation.x = -Math.PI / 2;
+    footprint.position.y = 0.14;
+    mesh.add(footprint);
+
     const ringGeo = new THREE.RingGeometry(
-      Math.max(itemDef.size[0], itemDef.size[1]) * 0.45,
-      Math.max(itemDef.size[0], itemDef.size[1]) * 0.56,
+      Math.max(itemDef.size[0], itemDef.size[1]) * 0.46,
+      Math.max(itemDef.size[0], itemDef.size[1]) * 0.55,
       32
     );
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.78 });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.18;
@@ -3891,6 +4403,7 @@ window.ParkModels = (function () {
       itemDef,
       mesh,
       ring,
+      footprint,
       rotY: mesh.rotation.y,
       valid: true,
       movingUid: movingItem ? movingItem.uid : null
@@ -3911,7 +4424,9 @@ window.ParkModels = (function () {
     const valid = isPlacementValid(preview.itemDef, x, z, preview.rotY, preview.movingUid);
     const canAfford = preview.movingUid ? true : (state.money >= preview.itemDef.price);
     preview.valid = valid && canAfford;
-    preview.ring.material.color.setHex(preview.valid ? 0x10b981 : 0xef4444);
+    const previewHex = preview.valid ? 0x10b981 : 0xef4444;
+    preview.ring.material.color.setHex(previewHex);
+    if (preview.footprint) preview.footprint.material.color.setHex(previewHex);
     document.getElementById('btn-place').disabled = !preview.valid;
   }
 
@@ -4490,8 +5005,8 @@ window.ParkModels = (function () {
       v.commuteWaypoints = [
         { x: home.doorX, z: home.doorZ },
         { x: home.sidewalkX, z: home.doorZ },
-        { x: home.sidewalkX, z: 60 },
-        { x: 0, z: 60 },
+        { x: home.sidewalkX, z: CITY_SIDEWALK_Z },
+        { x: 0, z: CITY_SIDEWALK_Z },
         { x: gateEntry.x, z: gateEntry.z }
       ];
       v.targetX = v.commuteWaypoints[0].x;
@@ -5150,6 +5665,17 @@ window.ParkModels = (function () {
         v.mesh.position.set(v.x, 0, v.z);
         v.mesh.rotation.y = Math.atan2(mx, mz);
         Mod.animateHuman(v.mesh, v.speed, dt, false);
+        // Stuck detector for wandering visitors so nobody freezes against a building
+        if (v.state === 'wandering') {
+          const moved = Math.hypot(v.x - (v._lastX ?? v.x), v.z - (v._lastZ ?? v.z));
+          v._lastX = v.x;
+          v._lastZ = v.z;
+          v._stuckTime = moved < 0.015 ? (v._stuckTime || 0) + dt : 0;
+          if (v._stuckTime > 4.0) {
+            v._stuckTime = 0;
+            chooseNextVisitorGoal(v);
+          }
+        }
       } else {
         Mod.animateHuman(v.mesh, 0, dt, false);
 
@@ -5172,6 +5698,19 @@ window.ParkModels = (function () {
                 showToast('PARK FULL – PLEASE WAIT');
                 syncParkToServer();
               }
+            } else if (v.homeRef) {
+              // Park is closed or full: politely turn around and return home instead of waiting forever
+              const h = v.homeRef;
+              v.state = 'returning_home';
+              v.homeWaypoints = [
+                { x: 0, z: CITY_SIDEWALK_Z },
+                { x: h.sidewalkX, z: CITY_SIDEWALK_Z },
+                { x: h.sidewalkX, z: h.doorZ },
+                { x: h.doorX, z: h.doorZ },
+                { x: h.insideX, z: h.insideZ }
+              ];
+              v.targetX = v.homeWaypoints[0].x;
+              v.targetZ = v.homeWaypoints[0].z;
             }
           }
           continue;
@@ -5182,8 +5721,8 @@ window.ParkModels = (function () {
             v.state = 'returning_home';
             const h = v.homeRef;
             v.homeWaypoints = [
-              { x: 0, z: 60 },
-              { x: h.sidewalkX, z: 60 },
+              { x: 0, z: CITY_SIDEWALK_Z },
+              { x: h.sidewalkX, z: CITY_SIDEWALK_Z },
               { x: h.sidewalkX, z: h.doorZ },
               { x: h.doorX, z: h.doorZ },
               { x: h.insideX, z: h.insideZ }
@@ -5794,7 +6333,7 @@ window.ParkModels = (function () {
     // Pause economic billing & upkeep completely when park simulation is paused
     if (isPaused) return;
     dayTick += dt;
-    if (dayTick >= 45) {
+    if (dayTick >= BILLING_INTERVAL_SEC) {
       dayTick = 0;
       state.day += 1;
       const upkeep = state.items.reduce((sum, i) => sum + (Cat.getItem(i.id)?.upkeep || 0), 0);
@@ -5823,21 +6362,38 @@ window.ParkModels = (function () {
       socket = io({ transports: ['websocket', 'polling'] });
       socket.on('connect', () => {
         statusEl.textContent = 'Connected to server ✓';
+        const savedCode = safeGet('gv_room_code');
+        if (savedCode && !roomInfo) {
+          socket.emit('room:join', { code: savedCode, playerId: state.playerId, name: state.playerName, shirtColor: state.shirtColor, parkData: getParkSnapshot() }, res => {
+            if (res && res.ok) {
+              roomInfo = res.room;
+              rebuildSharedWorld();
+              renderRoomUI();
+              showToast(`Reconnected to your friends' world (${res.room.code}).`);
+            } else {
+              safeSet('gv_room_code', '');
+              showToast('Your saved room code is no longer available. Create a new room or enter a friend code.');
+            }
+          });
+        }
       });
       socket.on('disconnect', () => {
         statusEl.textContent = 'Disconnected — retrying...';
       });
       socket.on('room:updated', ({ room }) => {
         roomInfo = room;
+        rebuildSharedWorld();
         renderRoomUI();
       });
       socket.on('room:playerJoined', ({ player, room }) => {
         roomInfo = room;
+        rebuildSharedWorld();
         renderRoomUI();
         showToast(`${player.name} joined the room!`);
       });
       socket.on('room:playerLeft', ({ playerId, room }) => {
         roomInfo = room;
+        rebuildSharedWorld();
         removeRemoteAvatar(playerId);
         renderRoomUI();
       });
@@ -5894,27 +6450,35 @@ window.ParkModels = (function () {
     const r = remoteAvatars.get(pid);
     if (r) {
       remoteGroup.remove(r.mesh);
+      if (r.car) remoteGroup.remove(r.car);
       remoteAvatars.delete(pid);
     }
   }
 
   function updateRemoteAvatar(data) {
     if (!data || data.playerId === state.playerId) return;
-    const currentParkOwner = state.visitingOwnerId || state.playerId;
-    const samePark = data.visitingParkOwnerId === currentParkOwner;
-
+    const localOffset = getLocalPlotOffset();
+    const samePark = true;
     let entry = remoteAvatars.get(data.playerId);
     if (!entry) {
       const mesh = Mod.createHuman({ shirtColor: data.shirtColor || '#ec4899' });
+      const car = createDriveCar(data.carColor || '#d97706');
+      car.visible = false;
+      remoteGroup.add(car);
       const tag = Mod.createNameTag(data.name || 'Friend', 'rgba(124,58,237,0.86)');
       tag.position.set(0, 2.25, 0);
       mesh.add(tag);
       remoteGroup.add(mesh);
-      entry = { mesh, pos: data.pos || { x: 0, z: 20, rotY: 0, speed: 0 } };
+      entry = { mesh, car, pos: data.pos || { x: 0, z: 20, rotY: 0, speed: 0 }, offset: { x: 0, z: 0 } };
       remoteAvatars.set(data.playerId, entry);
     }
+    const member = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === data.playerId) : null;
+    if (data.worldPosition) { entry.offset = { x: -localOffset.x, z: -localOffset.z }; entry.worldPosition = true; }
+    else entry.offset = { x: (Number(data.plotX ?? (member && member.plotX)) || 0) - localOffset.x, z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - localOffset.z };
     entry.pos = data.pos || entry.pos;
-    entry.mesh.visible = samePark;
+    entry.driving = Boolean(data.driving ?? (data.pos && data.pos.driving));
+    entry.mesh.visible = samePark && !entry.driving;
+    if (entry.car) entry.car.visible = samePark && entry.driving;
   }
 
   function getParkSnapshot() {
@@ -5926,6 +6490,7 @@ window.ParkModels = (function () {
       parkStatus: state.isOpen ? 'open' : 'closed',
       entranceFee: state.entranceFee,
       day: state.day,
+      dayTick: Math.round(dayTick),
       rating: state.rating,
       ratingScore: state.ratingScore || 10,
       lastMilestone: state.lastMilestone || 0,
@@ -5935,7 +6500,8 @@ window.ParkModels = (function () {
       maxCapacity: getSafeParkCapacity(),
       isParkFull: state.isParkFull,
       items: state.items,
-      employees: state.employees
+      employees: state.employees,
+      updatedAt: Date.now()
     };
   }
 
@@ -5963,22 +6529,13 @@ window.ParkModels = (function () {
       const row = document.createElement('div');
       row.className = 'staff-row';
       const isMe = m.playerId === state.playerId;
-      row.innerHTML = `<div><strong>${escapeHtml(m.name)}</strong> ${isMe ? '(You)' : ''}<div style="font-size:12px;color:#94a3b8;">${escapeHtml(m.parkName || '')}</div></div>`;
+      row.innerHTML = `<div><strong>${escapeHtml(m.name)}</strong> ${isMe ? '(You)' : ''}<div style="font-size:12px;color:#94a3b8;">${escapeHtml(m.parkName || '')} · ${m.online ? '🟢 Online' : '⚫ Offline'}</div></div>`;
       if (!isMe) {
-        const btns = document.createElement('div');
-        btns.style.display = 'flex';
-        btns.style.gap = '6px';
-        const visit = document.createElement('button');
-        visit.className = 'mini-btn blue';
-        visit.textContent = 'Visit Park';
-        visit.onclick = () => {
-          socket.emit('park:visit', { ownerId: m.playerId }, res => {
-            if (!res || !res.ok) return showToast(res?.error || 'Could not visit park.');
-            enterVisitedPark(res.ownerId, res.ownerName, res.canEdit, res.parkData);
-          });
-        };
-        btns.appendChild(visit);
-        row.appendChild(btns);
+        const plot = document.createElement('span');
+        plot.className = 'mini-btn';
+        plot.textContent = 'Own plot';
+        plot.title = 'Walk or drive to this park in the shared world';
+        row.appendChild(plot);
       }
       list.appendChild(row);
     });
@@ -6051,6 +6608,7 @@ window.ParkModels = (function () {
         state.parkStatus = state.isOpen ? 'open' : 'closed';
         state.entranceFee = Number.isFinite(Number(p.entranceFee)) ? Number(p.entranceFee) : 15;
         state.day = p.day || 1;
+        dayTick = Number.isFinite(Number(p.dayTick)) ? Math.max(0, Math.min(BILLING_INTERVAL_SEC - 1, Number(p.dayTick))) : 0;
         state.rating = p.rating || 0;
         state.ratingScore = p.ratingScore || 0;
         state.expansionLevel = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(p.expansionLevel) || 0));
@@ -6169,7 +6727,7 @@ window.ParkModels = (function () {
       row.innerHTML = `
         <div>
           <strong>${et.icon} ${et.label}</strong> (${count} hired)
-          <div style="font-size:12px;color:#94a3b8;">${et.desc} • Salary: ${et.salary}/day</div>
+          <div style="font-size:12px;color:#94a3b8;">${et.desc} • Salary: ${et.salary}/5 min</div>
         </div>
       `;
       const btn = document.createElement('button');
@@ -6433,7 +6991,9 @@ window.ParkModels = (function () {
     }, res => {
       if (res && res.ok) {
         roomInfo = res.room;
+        rebuildSharedWorld();
         renderRoomUI();
+        safeSet('gv_room_code', res.room.code);
         showToast(`Room created! Code: ${res.room.code}`);
       }
     });
@@ -6454,6 +7014,8 @@ window.ParkModels = (function () {
     }, res => {
       if (!res || !res.ok) return showToast(res?.error || 'Could not join room.');
       roomInfo = res.room;
+      rebuildSharedWorld();
+      safeSet('gv_room_code', res.room.code);
       renderRoomUI();
       showToast(`Joined room ${res.room.code}!`);
     });
@@ -6462,7 +7024,9 @@ window.ParkModels = (function () {
   document.getElementById('btn-mp-leave').onclick = () => {
     if (socket) socket.emit('room:leave', () => {
       roomInfo = null;
+      safeSet('gv_room_code', '');
       remoteAvatars.forEach((_, pid) => removeRemoteAvatar(pid));
+      rebuildSharedWorld();
       renderRoomUI();
     });
   };
@@ -6485,6 +7049,16 @@ window.ParkModels = (function () {
     camState.joySens = Number(e.target.value);
     document.getElementById('lbl-joy-sens').textContent = camState.joySens.toFixed(1) + 'x';
   };
+  const driveToggle = document.getElementById('btn-drive-toggle');
+  if (driveToggle) driveToggle.onclick = () => {
+    if (playerRideSession) return showToast('Exit the attraction before driving.');
+    state.driving = !state.driving;
+    playerCar.visible = state.driving;
+    playerMesh.visible = !state.driving;
+    driveToggle.textContent = state.driving ? '🚶 WALK' : '🚗 DRIVE';
+    showToast(state.driving ? 'You are driving. Use the joystick to steer and move.' : 'You are walking again.');
+  };
+
   document.getElementById('btn-walk-3p').onclick = () => {
     camState.walkView = '3p';
     if (!playerRideSession && playerMesh.userData?.rig?.head) playerMesh.userData.rig.head.visible = true;
@@ -6563,26 +7137,16 @@ window.ParkModels = (function () {
       moveX /= mLen;
       moveZ /= mLen;
 
-      const baseSpeed = mag > 0.78 ? 7.6 : 4.2; // run vs walk
+      const baseSpeed = state.driving ? (mag > 0.78 ? 19.5 : 12.5) : (mag > 0.78 ? 7.6 : 4.2); // walk/run/drive
       const speed = baseSpeed * mag * camState.joySens;
 
       // Free movement across the ENTIRE city world (140m radius) with solid fence & house collision!
-      const nextX = Math.max(-138, Math.min(138, playerState.x + moveX * speed * dt));
-      const nextZ = Math.max(-138, Math.min(138, playerState.z + moveZ * speed * dt));
+      const nextX = Math.max(-1200, Math.min(1200, playerState.x + moveX * speed * dt));
+      const nextZ = Math.max(-1200, Math.min(1200, playerState.z + moveZ * speed * dt));
 
-      // Keep solid collision against park perimeter fence EXCEPT through the open 10.6m south entrance gate!
-      const inGateGap = Math.abs(nextX) < 4.9 && state.isOpen;
+      // Shared-world travel: plot borders are visual boundaries, not walls.
+      // Players can leave any plot and walk/drive directly to a friend's neighboring plot.
       let blocked = false;
-      const wasInsideX = Math.abs(playerState.x) < PARK_HALF - 0.5;
-      const wasInsideZ = Math.abs(playerState.z) < PARK_HALF - 0.5;
-      const willInsideX = Math.abs(nextX) < PARK_HALF - 0.5;
-      const willInsideZ = Math.abs(nextZ) < PARK_HALF - 0.5;
-
-      // Crossing North, West, or East fence is blocked
-      if ((wasInsideX && wasInsideZ) !== (willInsideX && willInsideZ)) {
-        const crossingSouth = (playerState.z <= PARK_HALF && nextZ > PARK_HALF - 0.6) || (playerState.z >= PARK_HALF - 0.6 && nextZ < PARK_HALF);
-        if (!(crossingSouth && inGateGap)) blocked = true;
-      }
 
       // Solid collision against city houses (walk freely AROUND them on sidewalks & streets!)
       if (!blocked) {
@@ -6610,7 +7174,11 @@ window.ParkModels = (function () {
     if (!playerRideSession) {
       playerMesh.position.set(playerState.x, 0, playerState.z);
       playerMesh.rotation.y = playerState.rotY;
-      Mod.animateHuman(playerMesh, playerState.speed, dt, false);
+      playerMesh.visible = !state.driving;
+      Mod.animateHuman(playerMesh, state.driving ? 0 : playerState.speed, dt, false);
+      playerCar.visible = state.driving;
+      playerCar.position.set(playerState.x, 0, playerState.z);
+      playerCar.rotation.y = playerState.rotY;
     }
 
     // 2. Smooth remote multiplayer avatars (including physically sitting inside moving rides!)
@@ -6630,10 +7198,17 @@ window.ParkModels = (function () {
       if (entry.attachedRideUid) {
         Mod.animateHuman(entry.mesh, 0, dt, true);
       } else {
-        entry.mesh.position.x += (entry.pos.x - entry.mesh.position.x) * Math.min(1, dt * 10);
-        entry.mesh.position.z += (entry.pos.z - entry.mesh.position.z) * Math.min(1, dt * 10);
+        const targetWorldX = (entry.offset ? entry.offset.x : 0) + entry.pos.x;
+        const targetWorldZ = (entry.offset ? entry.offset.z : 0) + entry.pos.z;
+        entry.mesh.position.x += (targetWorldX - entry.mesh.position.x) * Math.min(1, dt * 10);
+        entry.mesh.position.z += (targetWorldZ - entry.mesh.position.z) * Math.min(1, dt * 10);
         entry.mesh.rotation.y = entry.pos.rotY || 0;
         Mod.animateHuman(entry.mesh, entry.pos.speed || 0, dt, false);
+        if (entry.car) {
+          entry.car.position.x += (targetWorldX - entry.car.position.x) * Math.min(1, dt * 10);
+          entry.car.position.z += (targetWorldZ - entry.car.position.z) * Math.min(1, dt * 10);
+          entry.car.rotation.y = entry.pos.rotY || 0;
+        }
       }
     });
 
@@ -6647,7 +7222,8 @@ window.ParkModels = (function () {
         z: playerState.z,
         rotY: playerState.rotY,
         speed: playerState.speed,
-        ridingId: playerState.ridingId
+        ridingId: playerState.ridingId,
+        driving: state.driving
       });
     }
 
@@ -6745,6 +7321,25 @@ window.ParkModels = (function () {
   requestAnimationFrame(wrappedLoop);
 })();
 
+};
+</script>
+<script>
+    window.addEventListener('error', function (e) {
+      var t = document.getElementById('toast');
+      if (t && e && e.message && e.message.indexOf('socket.io') === -1) {
+        t.textContent = 'Game Error: ' + e.message;
+        t.classList.add('show');
+      }
+    });
+    function loadScript(src, onOk, onErr) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = onOk || function () {};
+      s.onerror = onErr || function () {};
+      document.body.appendChild(s);
+    }
+    function bootGameModules() {
+      if (typeof window.__startBundledGame === 'function') window.__startBundledGame();
     }
     // Load Three.js r128 with automatic CDN fallback so the 3D world always boots
     var threeCdns = [
@@ -6773,3 +7368,4 @@ window.ParkModels = (function () {
   </script>
 </body>
 </html>
+```
