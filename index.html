@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Grand Vista Park Tycoon 3D</title>
-  <link rel="stylesheet" href="style.css?v=20261220r6" />
+  <link rel="stylesheet" href="style.css?v=20261220r7" />
 </head>
 <body>
     <canvas id="game-canvas"></canvas>
@@ -71,6 +71,7 @@
     <button type="button" class="mini-btn blue" id="btn-customize-done">Done</button>
   </div>
 
+  <div id="debug-hud" style="position:fixed;left:10px;top:64px;z-index:85;pointer-events:none;background:rgba(2,6,23,0.78);color:#bef264;border:1px solid rgba(190,242,100,0.4);border-radius:8px;padding:6px 8px;font:11px/1.35 monospace;max-width:250px;white-space:pre-line;">DBG: initializing...</div>
   <!-- TOUCH JOYSTICK -->
   <div id="joystick-zone">
     <div id="joystick-base">
@@ -399,20 +400,20 @@
       // Load Socket.IO first. The game engine calls io() during startup,
       // so loading this script in parallel can create a false offline state.
       loadScript('/socket.io/socket.io.js', function () {
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r6', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r6', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r6', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r6');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r7', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r7', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r7', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r7');
             });
           });
         });
       }, function () {
         // Keep the single-player game available if the multiplayer endpoint
         // is unavailable; the Online panel will show the connection problem.
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r6', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r6', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r6', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r6');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r7', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r7', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r7', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r7');
             });
           });
         });
