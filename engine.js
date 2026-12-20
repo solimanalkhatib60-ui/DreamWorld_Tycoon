@@ -6,18 +6,38 @@
   const Mod = window.ParkModels;
 
   const LAND_EXPANSIONS = [
-    { level: 0, half: 26, sizeLabel: '52m × 52m',   price: 0,     unlockRating: 10 },
-    { level: 1, half: 36, sizeLabel: '72m × 72m',   price: 3500,  unlockRating: 50 },
-    { level: 2, half: 46, sizeLabel: '92m × 92m',   price: 7500,  unlockRating: 100 },
-    { level: 3, half: 56, sizeLabel: '112m × 112m', price: 14000, unlockRating: 150 },
-    { level: 4, half: 66, sizeLabel: '132m × 132m', price: 24000, unlockRating: 200 },
-    { level: 5, half: 76, sizeLabel: '152m × 152m', price: 36000, unlockRating: 250 }
+    { level: 0, half: 20, sizeLabel: '40m × 40m',   price: 0,     unlockRating: 10 },
+    { level: 1, half: 28, sizeLabel: '56m × 56m',   price: 5000,  unlockRating: 45 },
+    { level: 2, half: 38, sizeLabel: '76m × 76m',   price: 12000, unlockRating: 90 },
+    { level: 3, half: 48, sizeLabel: '96m × 96m',   price: 25000, unlockRating: 145 },
+    { level: 4, half: 60, sizeLabel: '120m × 120m', price: 45000, unlockRating: 200 },
+    { level: 5, half: 72, sizeLabel: '144m × 144m', price: 75000, unlockRating: 260 }
   ];
   const BILLING_INTERVAL_SEC = 300; // 5 minutes between salary & upkeep charges
   const CITY_AVENUE_Z = 86;
   const CITY_SIDEWALK_Z = 78;
-  let PARK_HALF = 26; // Starts at 52m x 52m — expand up to 152m x 152m!
+  let PARK_HALF = 20; // Starts at 40m x 40m — expand up to 144m x 144m!
   const STORAGE_KEY = 'grand_vista_park_save_v1';
+
+  // Progressive build pricing: new rides, shops & decorations get more expensive as the park grows
+  function getEffectiveItemPrice(itemDef) {
+    if (!itemDef) return 0;
+    const base = Number(itemDef.price ?? itemDef.cost ?? 0);
+    if (base <= 0) return 0;
+    const items = (typeof state !== 'undefined' && Array.isArray(state.items)) ? state.items : [];
+    const sameIdCount = items.filter(i => i.id === itemDef.id && !i.isOwnedMainGate).length;
+    const isMajor = (itemDef.type === 'ride' || itemDef.type === 'shop' || itemDef.type === 'restaurant' || itemDef.type === 'cafe');
+    if (isMajor) {
+      const majorBuilt = Math.max(0, items.filter(i => {
+        const d = Cat.getItem(i.id);
+        return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe');
+      }).length - 3); // First 3 starter items don't penalize early building
+      const mult = Math.min(3.0, 1 + sameIdCount * 0.18 + majorBuilt * 0.06);
+      return Math.round(base * mult);
+    }
+    const mult = Math.min(2.2, 1 + sameIdCount * 0.12);
+    return Math.round(base * mult);
+  }
 
   // ---------- PERSISTENT PLAYER IDENTITY ----------
   function safeGet(k) {
@@ -60,9 +80,9 @@
     isParkFull: false,
     ratingBreakdown: {},
     expansionLevel: 0,
-    parkHalf: 26,
+    parkHalf: 20,
     dailyIncome: { tickets: 0, rides: 0, food: 0, shops: 0 },
-    dailyExpenses: { upkeep: 0, salaries: 0, electricity: 0 },
+    dailyExpenses: { upkeep: 0, salaries: 0, electricity: 0, cleaning: 0 },
     items: [], // { uid, id, x, z, rotY, level, priceOverride, isOpen, broken, wear, rating, ratingCount, revenue, totalGuests }
     employees: [], // { uid, type, x, z }
     visitingOwnerId: null, // null or own playerId when home
@@ -79,7 +99,8 @@
     weather: 'clear',       // 'clear' | 'rain'
     loanBalance: 0,
     loanPayment: 0,
-    marketingBonus: 0
+    marketingBonus: 0,
+    marketingCampaigns: []
   };
 
   // ---------- THREE.JS SCENE SETUP ----------
@@ -1184,11 +1205,12 @@
         showToast(`🔒 ${itemDef.name} unlocks at Rating ${itemDef.unlockRating}! (Current: ${state.ratingScore || 10})`);
         return;
       }
-      if (state.money < itemDef.price) {
-        showToast('Not enough money!');
+      const effectivePrice = getEffectiveItemPrice(itemDef);
+      if (state.money < effectivePrice) {
+        showToast(`Not enough money! Need $${effectivePrice.toLocaleString()}`);
         return;
       }
-      state.money -= itemDef.price;
+      state.money -= effectivePrice;
       const newItem = {
         uid: 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         id: itemDef.id,
@@ -1209,7 +1231,7 @@
       state.items.push(newItem);
       spawnItemMesh(newItem);
       syncQueueLayout(newItem);
-      showToast(`Built ${itemDef.name}! (-${itemDef.price.toLocaleString()})`);
+      showToast(`Built ${itemDef.name}! (-$${effectivePrice.toLocaleString()})`);
       if (typeof ParkAudio !== 'undefined') ParkAudio.sfx('build');
     }
 
@@ -2401,7 +2423,8 @@
         if (ok) {
           if (cycleGroupRemaining > 0) cycleGroupRemaining -= 1;
           // Popular parks (100+ stars) bring visitors in faster & more steadily!
-          spawnCooldown = Math.max(0.65, Math.min(demand.spawnInterval, 3.0));
+          const _adBoost = (typeof getActiveMarketingBoost === 'function') ? getActiveMarketingBoost().arrivalMult : 1;
+          spawnCooldown = Math.max(0.55, Math.min(demand.spawnInterval / _adBoost, 3.0));
         } else {
           spawnCooldown = 0.6;
         }
@@ -2502,6 +2525,7 @@
               const fee = state.entranceFee;
               state.money += fee;
               state.dailyIncome.tickets += fee;
+              if (typeof recordAdVisitorArrival === 'function') recordAdVisitorArrival(fee);
               v.state = 'wandering';
               chooseNextVisitorGoal(v);
               if (getPhysicalVisitorCount() >= maxCapNow) {
@@ -3155,7 +3179,12 @@
     if (dayTick >= BILLING_INTERVAL_SEC) {
       dayTick = 0;
       state.day += 1;
-      const upkeep = state.items.reduce((sum, i) => sum + (Cat.getItem(i.id)?.upkeep || 0), 0);
+      const upkeep = state.items.reduce((sum, i) => {
+        const d = Cat.getItem(i.id);
+        const baseUpkeep = d?.upkeep || 0;
+        const wearSurcharge = (d && d.type === 'ride' && (i.wear || 0) > 40) ? Math.round(baseUpkeep * 0.25) : 0;
+        return sum + baseUpkeep + wearSurcharge;
+      }, 0);
       const salaries = state.employees.reduce((sum, e) => sum + (Cat.EMPLOYEE_TYPES.find(t => t.id === e.type)?.salary || 40), 0);
       const electricity = state.items.reduce((sum, i) => {
         const d = Cat.getItem(i.id);
@@ -3165,6 +3194,13 @@
         if (d.cat === 'lights' || d.type === 'fountain') return sum + 4;
         return sum;
       }, 0);
+      const activeFacilities = state.items.filter(i => {
+        const d = Cat.getItem(i.id);
+        return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe' || d.type === 'facility');
+      }).length;
+      const binCount = state.items.filter(i => i.id === 'trash_bin').length;
+      const cleanerCount = state.employees.filter(e => e.type === 'cleaner').length;
+      const cleaning = Math.max(0, Math.round(visitors.length * 1.5 + activeFacilities * 3 - binCount * 4 - cleanerCount * 10));
       let loanDue = 0;
       if ((state.loanBalance || 0) > 0) {
         loanDue = Math.min(state.loanBalance, state.loanPayment || 450);
@@ -3172,8 +3208,18 @@
         if (state.loanBalance <= 0) { state.loanBalance = 0; state.loanPayment = 0; showToast('Bank loan fully repaid!'); }
       }
       if ((state.marketingBonus || 0) > 0) state.marketingBonus = Math.max(0, state.marketingBonus - 1);
-      state.dailyExpenses = { upkeep, salaries, electricity, loan: loanDue };
-      state.money -= (upkeep + salaries + electricity + loanDue);
+      if (Array.isArray(state.marketingCampaigns) && state.marketingCampaigns.length > 0) {
+        let expiredNames = [];
+        state.marketingCampaigns.forEach(c => { c.remainingDays = Math.max(0, (c.remainingDays || 0) - 1); });
+        state.marketingCampaigns = state.marketingCampaigns.filter(c => {
+          if (c.remainingDays <= 0) { expiredNames.push(c.label); return false; }
+          return true;
+        });
+        if (expiredNames.length) showToast(`📣 Ad contract expired: ${expiredNames.join(', ')}`);
+        if (typeof updateCityBillboards === 'function') updateCityBillboards();
+      }
+      state.dailyExpenses = { upkeep, salaries, electricity, cleaning, loan: loanDue };
+      state.money -= (upkeep + salaries + electricity + cleaning + loanDue);
       state.cleanliness = Math.max(30, state.cleanliness - Math.max(0, visitors.length * 0.25 - state.items.filter(i => i.id === 'trash_bin').length * 2));
       saveLocal();
       updateHUD();
@@ -3448,6 +3494,7 @@
       loanBalance: Math.max(0, Math.round(Number(state.loanBalance) || 0)),
       loanPayment: Math.max(0, Math.round(Number(state.loanPayment) || 0)),
       marketingBonus: Math.max(0, Math.round(Number(state.marketingBonus) || 0)),
+      marketingCampaigns: Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.slice(0, 20) : [],
       updatedAt: Date.now()
     };
   }
@@ -3577,6 +3624,8 @@
         state.loanBalance = Math.max(0, Math.round(Number(p.loanBalance) || 0));
         state.loanPayment = Math.max(0, Math.round(Number(p.loanPayment) || 0));
         state.marketingBonus = Math.max(0, Math.round(Number(p.marketingBonus) || 0));
+        state.marketingCampaigns = Array.isArray(p.marketingCampaigns) ? p.marketingCampaigns.slice(0, 20) : [];
+        if (typeof updateCityBillboards === 'function') updateCityBillboards();
         if (typeof applyWeatherMode === 'function') applyWeatherMode(state.weather);
         rebuildAllItems();
         state.items.forEach(syncQueueLayout);
@@ -3622,7 +3671,8 @@
     const grid = document.getElementById('item-grid');
     grid.innerHTML = '';
     Cat.getByCategory(activeCatId).forEach(it => {
-      const itemPrice = Number(it.price ?? it.cost ?? 0);
+      const itemPrice = getEffectiveItemPrice(it);
+      const basePrice = Number(it.price ?? it.cost ?? 0);
       const isLocked = (it.unlockRating || 0) > (state.ratingScore || 10);
       const card = document.createElement('div');
       card.className = `item-card ${(state.money < itemPrice || isLocked) ? 'unaffordable' : ''}`;
@@ -3633,7 +3683,7 @@
         </div>
         <div>
           <div class="meta">Size: ${it.size[0]}×${it.size[1]}m ${it.capacity ? `• Cap: ${it.capacity}` : ''}${isLocked ? ` • Req: ⭐${it.unlockRating}` : ''}</div>
-          <div class="price">💰 ${itemPrice.toLocaleString()}</div>
+          <div class="price">💰 ${itemPrice.toLocaleString()}${itemPrice > basePrice ? ` <span style="font-size:10px;color:#fbbf24;">(↑)</span>` : ''}</div>
         </div>
       `;
       card.onclick = () => {
@@ -3649,7 +3699,7 @@
 
   function openManageModal() {
     const incTotal = state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops;
-    const expTotal = state.dailyExpenses.upkeep + state.dailyExpenses.salaries + (state.dailyExpenses.electricity || 0);
+    const expTotal = state.dailyExpenses.upkeep + state.dailyExpenses.salaries + (state.dailyExpenses.electricity || 0) + (state.dailyExpenses.cleaning || 0) + (state.dailyExpenses.loan || 0);
     const _ds = calculateParkDemandSummary();
     document.getElementById('manage-stats').innerHTML = `
       <div class="panel-box"><div class="label">Balance</div><div class="val" style="color:#4ade80;">$${Math.round(state.money).toLocaleString()}</div></div>
@@ -3697,7 +3747,7 @@
       Entrance Tickets: <strong>+${state.dailyIncome.tickets}</strong><br/>
       Ride Tickets: <strong>+${state.dailyIncome.rides}</strong><br/>
       Food & Cafés: <strong>+${state.dailyIncome.food}</strong> | Shops: <strong>+${state.dailyIncome.shops}</strong><br/>
-      Upkeep: <strong style="color:#f87171;">-${state.dailyExpenses.upkeep}</strong> | Salaries: <strong style="color:#f87171;">-${state.dailyExpenses.salaries}</strong> | Power: <strong style="color:#f87171;">-${state.dailyExpenses.electricity || 0}</strong><br/>
+      Maintenance: <strong style="color:#f87171;">-${state.dailyExpenses.upkeep}</strong> | Salaries: <strong style="color:#f87171;">-${state.dailyExpenses.salaries}</strong> | Power: <strong style="color:#f87171;">-${state.dailyExpenses.electricity || 0}</strong> | Cleaning: <strong style="color:#f87171;">-${state.dailyExpenses.cleaning || 0}</strong>${(state.dailyExpenses.loan || 0) > 0 ? ` | Loan: <strong style="color:#f87171;">-${state.dailyExpenses.loan}</strong>` : ''}<br/>
       Net Today: <strong>${incTotal - expTotal >= 0 ? '+' : ''}${incTotal - expTotal}</strong>
     `;
     const curExp = LAND_EXPANSIONS[state.expansionLevel] || LAND_EXPANSIONS[0];
@@ -4986,29 +5036,71 @@
     if (!gameStarted && preloadComplete) enterGameplayNow();
   }
 
-  function createFreshPark({ name, mapTheme, budget }) {
+  function seedStarterPark() {
+    const starters = [
+      { id: 'path_stone', x: 0, z: 13.5 },
+      { id: 'path_stone', x: 0, z: 10.5 },
+      { id: 'path_stone', x: 0, z: 7.5 },
+      { id: 'path_stone', x: 0, z: 4.5 },
+      { id: 'path_stone', x: 0, z: 1.5 },
+      { id: 'carousel', x: -9.5, z: 4 },
+      { id: 'kiddie_train', x: 9.5, z: 4 },
+      { id: 'balloon_stall', x: -8, z: 12.5 },
+      { id: 'bench_wood', x: 5.5, z: 13.5 },
+      { id: 'trash_bin', x: 8, z: 13.5 }
+    ];
+    starters.forEach((s, idx) => {
+      const def = Cat.getItem(s.id);
+      if (!def) return;
+      state.items.push({
+        uid: 'starter_' + s.id + '_' + idx,
+        id: def.id,
+        x: s.x,
+        z: s.z,
+        rotY: 0,
+        level: 1,
+        priceOverride: def.ticketPrice || 0,
+        status: 'open',
+        isOpen: true,
+        broken: false,
+        wear: 0,
+        rating: def.quality ? Number((def.quality / 20).toFixed(1)) : 4.2,
+        ratingCount: 0,
+        revenue: 0,
+        totalGuests: 0
+      });
+    });
+  }
+
+  function createFreshPark({ name, mapTheme }) {
     const newId = 'park_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     safeSet(ACTIVE_SAVE_KEY, newId);
     state.parkName = (name || 'Grand Vista Park').slice(0, 36);
     state.mapTheme = mapTheme || 'sunny';
-    state.money = Number(budget) || 10000;
-    state.isOpen = false;
-    state.parkStatus = 'closed';
-    state.entranceFee = 15;
+    // Always enforce exact $10,000 starting budget for every new park
+    state.money = Cat.STARTING_MONEY;
+    state.isOpen = true;
+    state.parkStatus = 'open';
+    state.entranceFee = 12;
     state.day = 1;
     dayTick = 0;
-    state.rating = 0.5;
-    state.ratingScore = 10;
+    state.rating = 0.8;
+    state.ratingScore = 15;
     state.expansionLevel = 0;
     state.parkHalf = LAND_EXPANSIONS[0].half;
     state.dailyIncome = { tickets: 0, rides: 0, food: 0, shops: 0 };
-    state.dailyExpenses = { upkeep: 0, salaries: 0 };
+    state.dailyExpenses = { upkeep: 0, salaries: 0, electricity: 0, cleaning: 0, loan: 0 };
     state.items = [];
     state.employees = [];
+    state.loanBalance = 0;
+    state.loanPayment = 0;
+    state.marketingBonus = 0;
+    state.marketingCampaigns = [];
     state.persuadedCount = 0;
     state.achievements = [];
     state.aiCompetitors = createDefaultAICompetitors();
     state.lastWeeklyRewardDay = 0;
+    seedStarterPark();
     visitors.forEach(v => { if (v.mesh) scene.remove(v.mesh); });
     visitors.length = 0;
     rebuildPlotGeometry(state.parkHalf);
@@ -5362,7 +5454,7 @@
     }
   }
   function getLeaderboardRows(sortBy = 'score') {
-    const myProfit = Math.round((state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops) - (state.dailyExpenses.upkeep + state.dailyExpenses.salaries));
+    const myProfit = Math.round((state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops) - (state.dailyExpenses.upkeep + state.dailyExpenses.salaries + (state.dailyExpenses.electricity || 0) + (state.dailyExpenses.cleaning || 0)));
     const rows = [
       {
         name: state.parkName || 'My Park',
@@ -5538,8 +5630,7 @@
   if (btnConfirmNew) btnConfirmNew.onclick = () => {
     const name = document.getElementById('new-park-name').value.trim() || 'Grand Vista Park';
     const mapTheme = document.getElementById('new-park-map').value || 'sunny';
-    const budget = Number(document.getElementById('new-park-budget').value) || 10000;
-    createFreshPark({ name, mapTheme, budget });
+    createFreshPark({ name, mapTheme, budget: Cat.STARTING_MONEY });
   };
   if (btnCompete) btnCompete.onclick = () => { renderCompeteModal(); document.getElementById('modal-compete').classList.add('show'); };
   document.querySelectorAll('[data-lb-sort]').forEach(b => {
@@ -5647,6 +5738,155 @@
     }
   }
 
+  // ---------- MARKETING & ADVERTISING SYSTEM + 3D CITY BILLBOARDS ----------
+  const AD_AGENCIES = [
+    { id: 'local',   name: 'Sunburst Local Media',  costMult: 1.0,  effMult: 1.0  },
+    { id: 'metro',   name: 'MetroReach Agency',     costMult: 1.35, effMult: 1.35 },
+    { id: 'premier', name: 'Starlight Global Ads',  costMult: 1.75, effMult: 1.75 }
+  ];
+  const AD_CAMPAIGNS = [
+    { id: 'entrance_signs',      label: 'Park Entrance Ads',           cost: 250,  days: 3, boost: 0.12, rep: 6,  expectedPerDay: 5,  zone: 'entrance' },
+    { id: 'roadside_billboards', label: 'Roadside Billboards',         cost: 650,  days: 5, boost: 0.22, rep: 12, expectedPerDay: 9,  zone: 'roadside' },
+    { id: 'highway_signs',       label: 'City Street & Highway Signs', cost: 1100, days: 7, boost: 0.30, rep: 18, expectedPerDay: 13, zone: 'highway'  },
+    { id: 'social_media',        label: 'Social Media Campaign',       cost: 450,  days: 4, boost: 0.18, rep: 10, expectedPerDay: 8,  zone: 'digital'  },
+    { id: 'tv_radio',            label: 'TV & Radio Advertising',      cost: 1900, days: 6, boost: 0.40, rep: 24, expectedPerDay: 18, zone: 'broadcast'},
+    { id: 'event_promo',         label: 'Special Event Promotion',     cost: 1400, days: 5, boost: 0.35, rep: 22, expectedPerDay: 15, zone: 'event'    }
+  ];
+  let selectedAdAgencyId = 'local';
+  let selectedAdCampaignId = 'roadside_billboards';
+  const cityBillboards = []; // { group, screenMat, zone }
+
+  function getActiveMarketingBoost() {
+    const camps = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns : [];
+    let boost = 0;
+    let rep = 0;
+    camps.forEach(c => {
+      if ((c.remainingDays || 0) > 0) {
+        boost += (c.boost || 0) * (c.level || 1);
+        rep += (c.rep || 0) * (c.level || 1);
+      }
+    });
+    return {
+      arrivalMult: Math.min(2.2, 1 + boost),
+      repBonus: Math.min(45, Math.round(rep)),
+      activeCount: camps.filter(c => (c.remainingDays || 0) > 0).length
+    };
+  }
+
+  function recordAdVisitorArrival(ticketFee) {
+    const camps = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.filter(c => (c.remainingDays || 0) > 0) : [];
+    if (!camps.length) return;
+    // Attribute arrival to an active campaign weighted by its boost
+    const totalW = camps.reduce((s, c) => s + (c.boost || 0.1) * (c.level || 1), 0);
+    let r = Math.random() * (totalW + 0.5);
+    for (const c of camps) {
+      r -= (c.boost || 0.1) * (c.level || 1);
+      if (r <= 0) {
+        c.actualVisitors = (c.actualVisitors || 0) + 1;
+        c.revenueGenerated = (c.revenueGenerated || 0) + Math.max(0, ticketFee || 0) + 14;
+        return;
+      }
+    }
+  }
+
+  function createBillboardTexture(title, subtitle, active, accentColor) {
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 256;
+    const ctx = cv.getContext('2d');
+    if (active) {
+      const grad = ctx.createLinearGradient(0, 0, 512, 256);
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(1, accentColor || '#0284c7');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, 496, 240);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NOW OPEN • VISIT TODAY!', 256, 62);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 42px sans-serif';
+      ctx.fillText(String(title || 'Grand Vista Park').slice(0, 22), 256, 136);
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(String(subtitle || 'THRILLS • RIDES • FUN').slice(0, 32), 256, 198);
+    } else {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, 492, 236);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('AD SPACE AVAILABLE', 256, 118);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '20px sans-serif';
+      ctx.fillText('Launch a Marketing Campaign', 256, 162);
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function initCityBillboards() {
+    if (cityBillboards.length > 0) return;
+    const spots = [
+      { x: -14, z: 72, ry: 0.25,  zone: 'entrance', label: 'ENTRANCE' },
+      { x:  14, z: 72, ry: -0.25, zone: 'entrance', label: 'ENTRANCE' },
+      { x: -30, z: 82, ry: 0.12,  zone: 'roadside', label: 'ROADSIDE' },
+      { x:  30, z: 82, ry: -0.12, zone: 'roadside', label: 'ROADSIDE' },
+      { x: -56, z: 84, ry: 0.18,  zone: 'highway',  label: 'HIGHWAY'  },
+      { x:  56, z: 84, ry: -0.18, zone: 'highway',  label: 'HIGHWAY'  }
+    ];
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
+    spots.forEach(sp => {
+      const grp = new THREE.Group();
+      grp.position.set(sp.x, 0, sp.z);
+      grp.rotation.y = sp.ry;
+      // Support poles
+      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
+      p1.position.set(-2.4, 3.1, 0);
+      const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
+      p2.position.set(2.4, 3.1, 0);
+      // Board backing
+      const board = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.9, 0.45), frameMat);
+      board.position.set(0, 7.6, 0);
+      const screenMat = new THREE.MeshBasicMaterial({ map: createBillboardTexture('', '', false) });
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
+      front.position.set(0, 7.6, 0.25);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
+      back.position.set(0, 7.6, -0.25);
+      back.rotation.y = Math.PI;
+      grp.add(p1, p2, board, front, back);
+      scene.add(grp);
+      cityBillboards.push({ group: grp, screenMat, zone: sp.zone });
+    });
+  }
+
+  function updateCityBillboards() {
+    if (!cityBillboards.length) initCityBillboards();
+    const camps = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.filter(c => (c.remainingDays || 0) > 0) : [];
+    const zoneColors = { entrance: '#059669', roadside: '#0284c7', highway: '#7c3aed', digital: '#db2777', broadcast: '#d97706', event: '#dc2626' };
+    cityBillboards.forEach(bb => {
+      const matched = camps.find(c => c.zone === bb.zone) || camps.find(c => c.zone === 'broadcast' || c.zone === 'event') || null;
+      const oldMap = bb.screenMat.map;
+      bb.screenMat.map = matched
+        ? createBillboardTexture(state.parkName || 'Grand Vista Park', matched.label.toUpperCase(), true, zoneColors[matched.zone] || '#0284c7')
+        : createBillboardTexture('', '', false);
+      bb.screenMat.needsUpdate = true;
+      if (oldMap && oldMap.dispose) oldMap.dispose();
+    });
+  }
+
+  // Initialize city billboards immediately so they are always visible in the 3D world
+  initCityBillboards();
+  updateCityBillboards();
+
   // ---------- EVENTS, MARKETING, LOANS & CHARACTER PANEL ----------
   function renderManageExpansionPanel() {
     let box = document.getElementById('manage-expansion-panel');
@@ -5666,6 +5906,34 @@
       ['regular', 'Regular'], ['summer', 'Summer'], ['halloween', 'Halloween'],
       ['christmas', 'Christmas'], ['newyear', 'New Year']
     ];
+    const agency = AD_AGENCIES.find(a => a.id === selectedAdAgencyId) || AD_AGENCIES[0];
+    const campDef = AD_CAMPAIGNS.find(c => c.id === selectedAdCampaignId) || AD_CAMPAIGNS[0];
+    const previewCost = Math.round(campDef.cost * agency.costMult);
+    const previewExpected = Math.round(campDef.expectedPerDay * campDef.days * agency.effMult);
+    const boostInfo = getActiveMarketingBoost();
+    const activeContracts = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns : [];
+    const contractsHtml = activeContracts.length ? activeContracts.map(c => {
+      const actual = c.actualVisitors || 0;
+      const rev = c.revenueGenerated || 0;
+      const roi = c.cost > 0 ? Math.round(((rev - c.cost) / c.cost) * 100) : 0;
+      const effPct = c.expectedVisitors > 0 ? Math.min(200, Math.round((actual / c.expectedVisitors) * 100)) : 0;
+      const renewCost = Math.round(c.cost * 0.85);
+      const upgCost = Math.round(c.cost * 0.65);
+      return `<div style="border:1px solid rgba(148,163,184,0.25);border-radius:8px;padding:7px;margin-top:6px;background:rgba(15,23,42,0.55);font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${escapeHtml(c.label)} (Lv.${c.level || 1})</strong>
+          <span style="color:#38bdf8;">${c.remainingDays}/${c.durationDays} days left</span>
+        </div>
+        <div style="color:#94a3b8;font-size:11px;margin:2px 0;">${escapeHtml(c.agencyName)} • Cost: $${c.cost.toLocaleString()}</div>
+        <div style="color:#e2e8f0;font-size:11px;">Expected: +${c.expectedVisitors} • Actual: <strong style="color:#4ade80;">+${actual}</strong> • Eff: ${effPct}% • ROI: <strong style="color:${roi>=0?'#4ade80':'#f87171'};">${roi>=0?'+':''}${roi}%</strong></div>
+        <div style="display:flex;gap:4px;margin-top:5px;flex-wrap:wrap;">
+          <button class="mini-btn" data-ad-renew="${c.uid}">Renew ($${renewCost})</button>
+          <button class="mini-btn blue" data-ad-upg="${c.uid}">Upgrade ($${upgCost})</button>
+          <button class="mini-btn red" data-ad-cancel="${c.uid}">Cancel</button>
+        </div>
+      </div>`;
+    }).join('') : '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">No active ad contracts. Sign one to light up city billboards!</div>';
+
     box.innerHTML = `
       <div class="label" style="margin-bottom:6px;">🎉 Seasonal Events &amp; Weather</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
@@ -5676,12 +5944,20 @@
         <button class="mini-btn ${state.weather==='rain'?'blue':''}" data-weather="rain">🌧️ Rain</button>
         <button class="mini-btn green" id="btn-launch-fireworks">🎆 Fireworks ($150)</button>
       </div>
-      <div class="label" style="margin-bottom:6px;">📣 Marketing Campaigns (Rep Bonus: +${state.marketingBonus || 0})</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-        <button class="mini-btn" data-mkt="300:4">Social ($300)</button>
-        <button class="mini-btn" data-mkt="800:10">Billboard ($800)</button>
-        <button class="mini-btn" data-mkt="1800:20">TV Ad ($1,800)</button>
+      <div class="label" style="margin-bottom:6px;">📣 Marketing &amp; Advertising (Boost: ${boostInfo.arrivalMult.toFixed(2)}× • Rep +${boostInfo.repBonus + (state.marketingBonus || 0)})</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+        <select class="input-field" id="sel-ad-agency" style="font-size:12px;padding:6px;">
+          ${AD_AGENCIES.map(a => `<option value="${a.id}" ${a.id===selectedAdAgencyId?'selected':''}>${a.name} (${a.effMult}×)</option>`).join('')}
+        </select>
+        <select class="input-field" id="sel-ad-campaign" style="font-size:12px;padding:6px;">
+          ${AD_CAMPAIGNS.map(c => `<option value="${c.id}" ${c.id===selectedAdCampaignId?'selected':''}>${c.label}</option>`).join('')}
+        </select>
       </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:11px;color:#cbd5e1;">
+        <span>Cost: <strong>$${previewCost.toLocaleString()}</strong> • ${campDef.days} days • Est. +${previewExpected} guests</span>
+        <button class="mini-btn green" id="btn-sign-ad-contract">Sign Contract</button>
+      </div>
+      <div style="margin-bottom:10px;">${contractsHtml}</div>
       <div class="label" style="margin-bottom:6px;">🏦 Bank Loan (Owed: $${Math.round(state.loanBalance||0).toLocaleString()})</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="mini-btn" data-loan="5000:450">Borrow $5K</button>
@@ -5704,16 +5980,81 @@
     });
     const fwBtn = box.querySelector('#btn-launch-fireworks');
     if (fwBtn) fwBtn.onclick = launchFireworksShow;
-    box.querySelectorAll('[data-mkt]').forEach(b => b.onclick = () => {
-      const [cost, bonus] = b.getAttribute('data-mkt').split(':').map(Number);
-      if (state.money < cost) return showToast(`Need $${cost.toLocaleString()} for campaign.`);
+
+    const selAg = box.querySelector('#sel-ad-agency');
+    if (selAg) selAg.onchange = () => { selectedAdAgencyId = selAg.value; renderManageExpansionPanel(); };
+    const selCp = box.querySelector('#sel-ad-campaign');
+    if (selCp) selCp.onchange = () => { selectedAdCampaignId = selCp.value; renderManageExpansionPanel(); };
+    const signBtn = box.querySelector('#btn-sign-ad-contract');
+    if (signBtn) signBtn.onclick = () => {
+      const ag = AD_AGENCIES.find(a => a.id === selectedAdAgencyId) || AD_AGENCIES[0];
+      const cp = AD_CAMPAIGNS.find(c => c.id === selectedAdCampaignId) || AD_CAMPAIGNS[0];
+      const cost = Math.round(cp.cost * ag.costMult);
+      if (state.money < cost) return showToast(`Need $${cost.toLocaleString()} for ${cp.label}.`);
       state.money -= cost;
-      state.marketingBonus = (state.marketingBonus || 0) + bonus;
+      if (!Array.isArray(state.marketingCampaigns)) state.marketingCampaigns = [];
+      state.marketingCampaigns.push({
+        uid: 'ad_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+        id: cp.id,
+        label: cp.label,
+        zone: cp.zone,
+        agencyName: ag.name,
+        cost,
+        level: 1,
+        durationDays: cp.days,
+        remainingDays: cp.days,
+        boost: cp.boost * ag.effMult,
+        rep: Math.round(cp.rep * ag.effMult),
+        expectedVisitors: Math.round(cp.expectedPerDay * cp.days * ag.effMult),
+        actualVisitors: 0,
+        revenueGenerated: 0
+      });
+      updateCityBillboards();
       saveLocal();
       updateHUD();
       renderManageExpansionPanel();
-      showToast(`📣 Campaign launched! (+${bonus} Reputation)`);
+      showToast(`📣 Signed ${cp.label} with ${ag.name}! Billboards updated.`);
+    };
+    box.querySelectorAll('[data-ad-renew]').forEach(b => b.onclick = () => {
+      const c = (state.marketingCampaigns || []).find(x => x.uid === b.getAttribute('data-ad-renew'));
+      if (!c) return;
+      const cost = Math.round(c.cost * 0.85);
+      if (state.money < cost) return showToast(`Need $${cost.toLocaleString()} to renew.`);
+      state.money -= cost;
+      c.remainingDays += c.durationDays;
+      c.cost += cost;
+      updateCityBillboards();
+      saveLocal();
+      updateHUD();
+      renderManageExpansionPanel();
+      showToast(`Renewed ${c.label} (+${c.durationDays} days)!`);
     });
+    box.querySelectorAll('[data-ad-upg]').forEach(b => b.onclick = () => {
+      const c = (state.marketingCampaigns || []).find(x => x.uid === b.getAttribute('data-ad-upg'));
+      if (!c) return;
+      if ((c.level || 1) >= 3) return showToast('Contract already at max level (Lv.3).');
+      const cost = Math.round(c.cost * 0.65);
+      if (state.money < cost) return showToast(`Need $${cost.toLocaleString()} to upgrade.`);
+      state.money -= cost;
+      c.level = (c.level || 1) + 1;
+      c.remainingDays += 2;
+      c.expectedVisitors = Math.round(c.expectedVisitors * 1.45);
+      c.cost += cost;
+      updateCityBillboards();
+      saveLocal();
+      updateHUD();
+      renderManageExpansionPanel();
+      showToast(`Upgraded ${c.label} to Lv.${c.level}!`);
+    });
+    box.querySelectorAll('[data-ad-cancel]').forEach(b => b.onclick = () => {
+      const uid = b.getAttribute('data-ad-cancel');
+      state.marketingCampaigns = (state.marketingCampaigns || []).filter(x => x.uid !== uid);
+      updateCityBillboards();
+      saveLocal();
+      renderManageExpansionPanel();
+      showToast('Ad contract cancelled.');
+    });
+
     box.querySelectorAll('[data-loan]').forEach(b => b.onclick = () => {
       const [amt, pay] = b.getAttribute('data-loan').split(':').map(Number);
       if ((state.loanBalance || 0) >= 25000) return showToast('Maximum loan balance reached.');
