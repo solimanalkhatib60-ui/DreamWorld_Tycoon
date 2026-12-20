@@ -957,17 +957,17 @@ window.ParkModels = (function () {
         addMesh(g, new THREE.TubeGeometry(curve, 36, 0.24, 6, true), std(0x475569, 0.55, 0.4), 0, 0, 0);
         const cars = [];
         const seats = [];
-        const numCars = isKid ? 3 : 4;
+        const numCars = 4; // 4 cars x 2 seats = 8 seats matching catalog capacity
         const colors = [0xdc2626, 0x2563eb, 0x16a34a, 0xf59e0b];
         for (let i = 0; i < numCars; i++) {
           const car = new THREE.Group();
-          addMesh(car, new THREE.BoxGeometry(0.95, i === 0 ? 1.1 : 0.72, 1.5), std(colors[i % colors.length], 0.45, 0.2), 0, 0.55, 0);
-          if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), std(0x1f2937, 0.5, 0.5), 0, 1.25, 0.45);
+          addMesh(car, new THREE.BoxGeometry(0.95, i === 0 ? 1.0 : 0.66, 1.5), std(colors[i % colors.length], 0.45, 0.2), 0, 0.48, 0);
+          if (i === 0) addMesh(car, new THREE.CylinderGeometry(0.14, 0.18, 0.55, 8), std(0x1f2937, 0.5, 0.5), 0, 1.18, 0.45);
           g.add(car);
           cars.push(car);
           for (let k = 0; k < 2; k++) {
             const s = new THREE.Group();
-            s.position.set(0, 0.82, k === 0 ? 0.35 : -0.35);
+            s.position.set(0, 0.56, k === 0 ? 0.34 : -0.34);
             car.add(s);
             seats.push(s);
           }
@@ -976,26 +976,71 @@ window.ParkModels = (function () {
         break;
       }
       case 'playground': {
-        addMesh(g, new THREE.BoxGeometry(7.2, 0.16, 6.2), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
-        addMesh(g, new THREE.BoxGeometry(2.2, 2.2, 2.2), std(0xd97706, 0.75, 0.05), -1.6, 1.18, -0.8);
-        addMesh(g, new THREE.ConeGeometry(1.9, 1.5, 4), std(0xdc2626, 0.65, 0), -1.6, 3.0, -0.8, 0, Math.PI / 4, 0);
-        // Slide
-        const sl = addMesh(g, new THREE.BoxGeometry(0.85, 0.14, 2.8), std(0x0ea5e9, 0.28, 0.1), -1.6, 1.0, 1.2);
-        sl.rotation.x = 0.52;
-        // Spinning merry-go-round platform with seats
+        // Soft safety mat floor
+        addMesh(g, new THREE.BoxGeometry(7.6, 0.16, 6.6), std(0xfde68a, 0.9, 0), 0, 0.08, 0, 0, 0, 0, false, true);
+        // Play tower with roof & ladder
+        addMesh(g, new THREE.BoxGeometry(2.1, 2.1, 2.1), std(0xd97706, 0.75, 0.05), -1.8, 1.15, -0.8);
+        addMesh(g, new THREE.ConeGeometry(1.85, 1.45, 4), std(0xdc2626, 0.65, 0), -1.8, 2.9, -0.8, 0, Math.PI / 4, 0);
+        // Ladder rails on back of tower
+        addMesh(g, new THREE.BoxGeometry(0.1, 2.1, 0.1), std(0x78350f, 0.7, 0.1), -2.2, 1.15, -1.95);
+        addMesh(g, new THREE.BoxGeometry(0.1, 2.1, 0.1), std(0x78350f, 0.7, 0.1), -1.4, 1.15, -1.95);
+        for (let r = 0; r < 5; r++) {
+          addMesh(g, new THREE.BoxGeometry(0.85, 0.08, 0.08), std(0xf59e0b, 0.6, 0.1), -1.8, 0.4 + r * 0.4, -1.95);
+        }
+        // Slide chute
+        const sl = addMesh(g, new THREE.BoxGeometry(0.95, 0.14, 2.9), std(0x0ea5e9, 0.28, 0.1), -1.8, 1.0, 1.25);
+        sl.rotation.x = 0.56;
+        // Spinning merry-go-round platform with 6 seated stations
         const spinner = new THREE.Group();
-        spinner.position.set(1.9, 0.18, 0.5);
+        spinner.position.set(1.9, 0.16, 0.8);
         g.add(spinner);
-        addMesh(spinner, new THREE.CylinderGeometry(1.5, 1.5, 0.18, 16), std(0x10b981, 0.4, 0.2), 0, 0.1, 0);
+        addMesh(spinner, new THREE.CylinderGeometry(1.5, 1.5, 0.16, 16), std(0x10b981, 0.4, 0.2), 0, 0.08, 0);
+        addMesh(spinner, new THREE.CylinderGeometry(0.12, 0.12, 1.1, 8), std(0xfacc15, 0.35, 0.3), 0, 0.62, 0);
         const seats = [];
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2;
           const s = new THREE.Group();
-          s.position.set(Math.cos(a) * 1.1, 0.28, Math.sin(a) * 1.1);
+          s.position.set(Math.cos(a) * 1.05, 0.16, Math.sin(a) * 1.05);
+          s.rotation.y = -a;
+          addMesh(s, new THREE.BoxGeometry(0.36, 0.12, 0.36), std(i % 2 === 0 ? 0xf97316 : 0x38bdf8, 0.4, 0.1), 0, 0.04, 0);
           spinner.add(s);
           seats.push(s);
         }
-        Object.assign(anim, { type: 'playground', spinner, seats });
+        // 2 animated climb-and-slide child stations
+        const slideRiders = [];
+        for (let i = 0; i < 2; i++) {
+          const sr = new THREE.Group();
+          sr.position.set(-1.8 + (i === 0 ? -0.18 : 0.18), 0.18, 2.5);
+          g.add(sr);
+          slideRiders.push({ node: sr, phase: i * 0.5, xOff: i === 0 ? -0.18 : 0.18 });
+          seats.push(sr);
+        }
+        // Compact A-frame Swing Set with 2 swinging seats
+        const swingFrame = new THREE.Group();
+        swingFrame.position.set(1.75, 0.16, -2.05);
+        g.add(swingFrame);
+        addMesh(swingFrame, new THREE.CylinderGeometry(0.08, 0.08, 2.7, 8), std(0xef4444, 0.45, 0.25), 0, 2.1, 0, 0, 0, Math.PI / 2);
+        [-1.3, 1.3].forEach(lx => {
+          const l1 = addMesh(swingFrame, new THREE.CylinderGeometry(0.06, 0.07, 2.35, 8), std(0xeab308, 0.5, 0.2), lx, 1.08, -0.5);
+          l1.rotation.x = 0.26;
+          const l2 = addMesh(swingFrame, new THREE.CylinderGeometry(0.06, 0.07, 2.35, 8), std(0xeab308, 0.5, 0.2), lx, 1.08, 0.5);
+          l2.rotation.x = -0.26;
+        });
+        const swingPivots = [];
+        [-0.55, 0.55].forEach((sx, idx) => {
+          const piv = new THREE.Group();
+          piv.position.set(sx, 2.08, 0);
+          swingFrame.add(piv);
+          addMesh(piv, new THREE.CylinderGeometry(0.02, 0.02, 1.45, 6), std(0x94a3b8, 0.3, 0.8), -0.18, -0.72, 0);
+          addMesh(piv, new THREE.CylinderGeometry(0.02, 0.02, 1.45, 6), std(0x94a3b8, 0.3, 0.8), 0.18, -0.72, 0);
+          addMesh(piv, new THREE.BoxGeometry(0.46, 0.07, 0.3), std(idx === 0 ? 0x2563eb : 0xec4899, 0.4, 0.1), 0, -1.45, 0);
+          const seatNode = new THREE.Group();
+          seatNode.position.set(0, -1.42, 0);
+          piv.add(seatNode);
+          swingPivots.push({ pivot: piv, phase: idx * Math.PI * 0.7 });
+          seats.push(seatNode);
+        });
+        Object.assign(anim, { type: 'playground', spinner, slideRiders, swingPivots, t: 0, seats });
         break;
       }
       case 'haunted_house':
@@ -1294,13 +1339,26 @@ window.ParkModels = (function () {
         g.add(spinner);
         addMesh(spinner, new THREE.CylinderGeometry(0.65, 0.48, 1.0, 12), std(0xf97316, 0.35, 0.2), 0, 0, 0);
         const seats = [];
-        for (let i = 0; i < 10; i++) {
+        const waterSlides = [];
+        for (let i = 0; i < 2; i++) {
           const s = new THREE.Group();
-          s.position.set(-3.4 + (i % 5) * 1.7, 0.28, i < 5 ? 2.4 : -2.6);
+          const side = i === 0 ? -1.8 : 1.8;
+          s.position.set(side, 0.3, 2.2);
           g.add(s);
+          waterSlides.push({ node: s, side, phase: i * 0.5 });
           seats.push(s);
         }
-        Object.assign(anim, { type: 'water_playground', spinner, t: 0, seats });
+        const splashRiders = [];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const r = i % 2 === 0 ? 3.2 : 2.5;
+          const s = new THREE.Group();
+          s.position.set(Math.cos(a) * r, 0.26, Math.sin(a) * (r * 0.85));
+          g.add(s);
+          splashRiders.push({ node: s, angle: a, radius: r, phase: i * 0.8 });
+          seats.push(s);
+        }
+        Object.assign(anim, { type: 'water_playground', spinner, waterSlides, splashRiders, t: 0, seats });
         break;
       }
       case 'interactive_dark_ride': {
@@ -1439,7 +1497,36 @@ window.ParkModels = (function () {
         car.lookAt(nxt);
       });
     } else if (a.type === 'playground') {
+      a.t = (a.t || 0) + dt;
       a.spinner.rotation.y += dt * 1.15;
+      if (a.swingPivots) {
+        a.swingPivots.forEach(sw => {
+          sw.pivot.rotation.x = Math.sin(a.t * 2.2 + sw.phase) * 0.62;
+        });
+      }
+      if (a.slideRiders) {
+        a.slideRiders.forEach(sr => {
+          const u = ((a.t * 0.28) + sr.phase) % 1;
+          const n = sr.node;
+          if (u < 0.35) {
+            // Climbing ladder behind the tower
+            const k = u / 0.35;
+            n.position.set(-1.8 + sr.xOff, 0.18 + k * 1.9, -2.0);
+            n.rotation.y = 0;
+          } else if (u < 0.72) {
+            // Sliding down the blue chute!
+            const k = (u - 0.35) / 0.37;
+            n.position.set(-1.8 + sr.xOff, 1.9 - k * 1.72, -0.05 + k * 2.55);
+            n.rotation.y = 0;
+          } else {
+            // Running back around side of tower to climb again
+            const k = (u - 0.72) / 0.28;
+            const sideX = sr.xOff < 0 ? -3.1 : -0.5;
+            n.position.set(sideX, 0.18 + Math.abs(Math.sin(k * Math.PI * 3)) * 0.08, 2.4 - k * 4.4);
+            n.rotation.y = Math.PI;
+          }
+        });
+      }
     } else if (a.type === 'pirate_ship') {
       a.t = (a.t || 0) + dt * 1.75;
       a.pivot.rotation.z = Math.sin(a.t) * 1.05;
@@ -1467,6 +1554,35 @@ window.ParkModels = (function () {
     } else if (a.type === 'water_playground') {
       a.t = (a.t || 0) + dt * 1.3;
       a.spinner.rotation.z = Math.sin(a.t) * 0.85;
+      if (a.waterSlides) {
+        a.waterSlides.forEach(ws => {
+          const u = ((a.t * 0.22) + ws.phase) % 1;
+          if (u < 0.4) {
+            const k = u / 0.4;
+            ws.node.position.set(ws.side * 0.85, 0.28 + k * 1.8, -0.75 + k * 0.25);
+            ws.node.rotation.y = 0;
+          } else if (u < 0.8) {
+            const k = (u - 0.4) / 0.4;
+            ws.node.position.set(ws.side * (0.85 + k * 0.55), 2.05 - k * 1.77, -0.35 + k * 2.55);
+            ws.node.rotation.y = ws.side < 0 ? -0.32 : 0.32;
+          } else {
+            const k = (u - 0.8) / 0.2;
+            ws.node.position.set(ws.side * 1.4, 0.28, 2.2 - k * 2.9);
+            ws.node.rotation.y = Math.PI;
+          }
+        });
+      }
+      if (a.splashRiders) {
+        a.splashRiders.forEach(sr => {
+          const ang = sr.angle + a.t * 0.35;
+          sr.node.position.set(
+            Math.cos(ang) * sr.radius,
+            0.26 + Math.abs(Math.sin(a.t * 3.2 + sr.phase)) * 0.14,
+            Math.sin(ang) * (sr.radius * 0.85)
+          );
+          sr.node.rotation.y = -ang + Math.PI / 2;
+        });
+      }
     } else if (a.type === 'dark_attraction') {
       a.t = (a.t || 0) + dt * 2.6;
       a.beacon.rotation.y += dt * 2.2;
