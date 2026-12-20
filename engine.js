@@ -1539,7 +1539,7 @@
     if (!def || (def.type !== 'ride' && def.type !== 'shop' && def.type !== 'restaurant' && def.type !== 'cafe')) return null;
 
     const frontZ = (def.size[1] / 2) + 1.05;
-    const maxQueue = def.type === 'ride' ? Math.max(8, (def.capacity || 6) + 4) : 6;
+    const maxQueue = def.type === 'ride' ? Math.max(20, (def.capacity || 6) * 2 + 6) : 10;
     const boardingPos = toWorldOffset(it, -0.7, frontZ);
     const exitPos = toWorldOffset(it, 1.5, frontZ + 0.5);
     const queueSlots = [];
@@ -1755,13 +1755,62 @@
     v.queueIndex = -1;
   }
 
+  function getConfiguredVisitorLimit() {
+    const saved = Number(safeGet('gv_visitor_limit'));
+    if (saved === 30 || saved === 60 || saved === 90) return saved;
+    return isTouchLite ? 60 : 90;
+  }
+
   function getSafeParkCapacity() {
-    const areaFactor = Math.floor((PARK_HALF * PARK_HALF) / 28); // scales naturally with land expansions!
+    const areaFactor = Math.floor((PARK_HALF * PARK_HALF) / 28);
     const attractions = state.items.filter(i => {
       const d = Cat.getItem(i.id);
       return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe');
     }).length;
-    return Math.max(10, Math.min(90, Math.floor(areaFactor * 0.85) + attractions * 6));
+    const totalSeats = state.items.reduce((acc, i) => {
+      const d = Cat.getItem(i.id);
+      return acc + (d && d.capacity ? Math.max(1, Number(d.capacity) || 1) : 0);
+    }, 0);
+    const perfLimit = getConfiguredVisitorLimit();
+    const physicalCap = Math.floor(areaFactor * 0.85) + attractions * 4 + Math.floor(totalSeats * 0.9);
+    return Math.max(10, Math.min(perfLimit, physicalCap));
+  }
+
+  function calculateRideAnalytics() {
+    const rows = [];
+    let totalSeats = 0, totalQueue = 0, totalWait = 0, waitCount = 0;
+    state.items.forEach(it => {
+      const def = Cat.getItem(it.id);
+      if (!def || (def.type !== 'ride' && def.type !== 'shop' && def.type !== 'restaurant' && def.type !== 'cafe')) return;
+      const q = rideQueues.get(it.uid) || { queue: [], riders: [], waitTime: 0 };
+      const cap = Math.max(1, Number(def.capacity) || 4);
+      const dur = Math.max(4, Number(def.duration) || 6);
+      const cycleSec = def.type === 'ride' ? Math.max(5.5, Math.min(10, dur * 0.65)) + 2.0 : dur;
+      const throughputPerHour = Math.round((cap / cycleSec) * 3600);
+      const queueLen = q.queue ? q.queue.length : 0;
+      const ridersNow = q.riders ? q.riders.length : 0;
+      const waitSec = Math.round((queueLen / cap) * cycleSec);
+      const popularity = Math.min(100, Math.round((Number(def.excitement) || 45) * 0.85 + Math.min(35, (it.totalGuests || 0) * 1.2)));
+      totalSeats += cap;
+      totalQueue += queueLen;
+      if (queueLen > 0) { totalWait += waitSec; waitCount++; }
+      rows.push({ uid: it.uid, name: def.name, type: def.type, cap, ridersNow, queueLen, waitSec, cycleSec: Number(cycleSec.toFixed(1)), throughputPerHour, popularity });
+    });
+    return { rows, totalSeats, totalQueue, avgWaitSec: waitCount > 0 ? Math.round(totalWait / waitCount) : 0 };
+  }
+
+  function calculateParkDemandSummary() {
+    const rideStats = calculateRideAnalytics();
+    const score = Number(state.ratingScore) || 10;
+    const shops = state.items.filter(i => { const t = Cat.getItem(i.id)?.type; return t === 'shop' || t === 'restaurant' || t === 'cafe'; }).length;
+    const decos = state.items.filter(i => Cat.getItem(i.id)?.type === 'decoration').length;
+    const satisfaction = visitors.length > 0 ? Math.round(visitors.reduce((s, v) => s + (v.happiness || 70), 0) / visitors.length) : Math.round(Math.min(95, 55 + state.cleanliness * 0.25));
+    const priceFactor = Math.max(0.45, Math.min(1.25, 1.15 - Math.max(0, (state.entranceFee || 15) - 20) * 0.025));
+    const popularity = Math.min(100, Math.round(score * 0.45 + rideStats.rows.length * 4 + shops * 3 + Math.min(15, decos * 1.2) + satisfaction * 0.2));
+    const expectedDailyVisitors = Math.max(4, Math.round((rideStats.totalSeats * 1.8 + shops * 6 + score * 0.35 + decos * 0.8) * priceFactor * (state.cleanliness / 100 + 0.35)));
+    const avgTicketSpend = (state.entranceFee || 15) + Math.min(45, rideStats.rows.length * 4 + shops * 3);
+    const expectedDailyRevenue = Math.round(expectedDailyVisitors * avgTicketSpend);
+    return { rideStats, popularity, satisfaction, expectedDailyVisitors, expectedDailyRevenue, perfLimit: getConfiguredVisitorLimit() };
   }
 
   function countVisitorsNear(x, z, radius = 6.5) {
@@ -2004,10 +2053,36 @@
       if (!def) return;
       const status = getItemStatus(it);
 
-      // Dynamic wait time calculation
+      // Dynamic wait time calculation & real patience-based queue abandonment
       const cap = Math.max(1, def.capacity || 4);
       const dur = def.duration || 6;
       q.waitTime = Math.round((q.queue.length / cap) * dur);
+      if (q.queue.length > 0) {
+        let reindex = false;
+        for (let qi = q.queue.length - 1; qi >= 0; qi--) {
+          const wv = q.queue[qi];
+          if (!wv || wv.state === 'leaving') { q.queue.splice(qi, 1); reindex = true; continue; }
+          if (!wv.patienceSec) wv.patienceSec = 28 + Math.random() * 28;
+          const waited = Math.max(0, (performance.now() - (wv.waitStart || performance.now())) / 1000);
+          const popBonus = (def.excitement || 45) > 70 ? 15 : 0;
+          if (waited > wv.patienceSec + popBonus && qi >= cap) {
+            q.queue.splice(qi, 1);
+            wv.queueIndex = -1;
+            wv.targetItemUid = null;
+            wv.happiness = Math.max(15, (wv.happiness || 60) - 5);
+            wv.state = 'wandering';
+            chooseNextVisitorGoal(wv);
+            reindex = true;
+          }
+        }
+        if (reindex && q.queueSlots && q.queueSlots.length) {
+          q.queue.forEach((gv, idx) => {
+            gv.queueIndex = idx;
+            const slot = q.queueSlots[Math.min(idx, q.queueSlots.length - 1)];
+            if (slot) { gv.targetX = slot.x; gv.targetZ = slot.z; }
+          });
+        }
+      }
 
       const isRide = (def.type === 'ride');
       if (isRide && !q.opState) q.opState = 'idle_empty';
@@ -3530,12 +3605,47 @@
   function openManageModal() {
     const incTotal = state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops;
     const expTotal = state.dailyExpenses.upkeep + state.dailyExpenses.salaries;
+    const _ds = calculateParkDemandSummary();
     document.getElementById('manage-stats').innerHTML = `
-      <div class="panel-box"><div class="label">Balance</div><div class="val" style="color:#4ade80;">${Math.round(state.money).toLocaleString()}</div></div>
-      <div class="panel-box"><div class="label">Park Rating (${state.demandTier || 'Calculating'})</div><div class="val">⭐ ${state.ratingScore || 10} (Next Milestone: ${state.nextMilestone || 50})</div></div>
-      <div class="panel-box"><div class="label">Cleanliness</div><div class="val">${Math.round(state.cleanliness)}%</div></div>
-      <div class="panel-box"><div class="label">Active 3D Visitors (Target: ${state.targetVisitorCap || 0})</div><div class="val">${visitors.length}</div></div>
+      <div class="panel-box"><div class="label">Balance</div><div class="val" style="color:#4ade80;">$${Math.round(state.money).toLocaleString()}</div></div>
+      <div class="panel-box"><div class="label">Park Rating (${state.demandTier || 'Calculating'})</div><div class="val">⭐ ${state.ratingScore || 10}</div></div>
+      <div class="panel-box"><div class="label">Visitors / Cap (Expected/Day: ${_ds.expectedDailyVisitors})</div><div class="val">${visitors.length} / ${getSafeParkCapacity()}</div></div>
+      <div class="panel-box"><div class="label">Avg Wait · Satisfaction · Pop</div><div class="val">${_ds.rideStats.avgWaitSec}s · ${_ds.satisfaction}% · ${_ds.popularity}</div></div>
     `;
+    let _dashEl = document.getElementById('manage-ride-analytics');
+    if (!_dashEl) {
+      _dashEl = document.createElement('div');
+      _dashEl.id = 'manage-ride-analytics';
+      _dashEl.className = 'panel-box';
+      _dashEl.style.marginTop = '12px';
+      const _pnl = document.getElementById('pnl-report');
+      if (_pnl && _pnl.parentElement) _pnl.parentElement.parentElement.insertBefore(_dashEl, _pnl.parentElement);
+    }
+    const _rowsHtml = _ds.rideStats.rows.slice(0, 12).map(r =>
+      `<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.15);">
+        <span><strong>${escapeHtml(r.name)}</strong> (${r.cap} seats)</span>
+        <span style="color:#cbd5e1;">On:${r.ridersNow} · Q:${r.queueLen} · ${r.waitSec}s · ${r.throughputPerHour}/hr</span>
+      </div>`
+    ).join('') || '<div style="font-size:12px;color:#94a3b8;">Build rides or shops to see live capacity analytics.</div>';
+    _dashEl.innerHTML = `
+      <div class="ins-row" style="margin-bottom:6px;">
+        <div class="label">📊 Ride Capacity &amp; Expected Daily Revenue ($${_ds.expectedDailyRevenue.toLocaleString()})</div>
+        <div style="display:flex;gap:4px;">
+          <button class="mini-btn ${_ds.perfLimit===30?'blue':''}" data-vlim="30">30</button>
+          <button class="mini-btn ${_ds.perfLimit===60?'blue':''}" data-vlim="60">60</button>
+          <button class="mini-btn ${_ds.perfLimit===90?'blue':''}" data-vlim="90">90</button>
+        </div>
+      </div>
+      <div style="max-height:150px;overflow:auto;">${_rowsHtml}</div>
+    `;
+    _dashEl.querySelectorAll('[data-vlim]').forEach(b => {
+      b.onclick = () => {
+        safeSet('gv_visitor_limit', b.getAttribute('data-vlim'));
+        state.maxCapacity = getSafeParkCapacity();
+        openManageModal();
+        showToast(`Visitor limit set to ${b.getAttribute('data-vlim')}`);
+      };
+    });
     document.getElementById('manage-fee-val').textContent = state.entranceFee;
     document.getElementById('input-park-name').value = state.parkName;
     document.getElementById('pnl-report').innerHTML = `
