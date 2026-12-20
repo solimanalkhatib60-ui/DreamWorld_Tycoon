@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261220r4',
+    buildVersion: '20261220r5',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -281,6 +281,15 @@ function getRoomSummary(room) {
       plotSlot: slot,
       plotX: plotOffset.x,
       plotZ: plotOffset.z,
+      driving: Boolean(p && p.pos && p.pos.driving),
+      pos: p && p.pos ? {
+        ...p.pos,
+        x: (Number(p.pos.x) || 0) + plotOffset.x,
+        y: Number(p.pos.y) || 0,
+        z: (Number(p.pos.z) || 0) + plotOffset.z,
+        driving: Boolean(p.pos.driving)
+      } : { x: plotOffset.x, y: 0, z: plotOffset.z + 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
+      worldPosition: true,
       parkData: p ? p.parkData : (saved || null),
       canEditMap: Array.from((p && p.editPermissions) || getPlayerPermissions(pid))
     });
@@ -355,7 +364,7 @@ io.on('connection', (socket) => {
         simPaused: true,
         visitorCyclePhase: 'paused_empty',
         expansionLevel: 0,
-        parkHalf: 20,
+        parkHalf: 26,
         items: [],
         employees: [],
         updatedAt: Date.now()
@@ -376,7 +385,7 @@ io.on('connection', (socket) => {
       parkData: parkSnapshot,
       roomCode: existing && existing.roomCode ? existing.roomCode : Array.from(persistentRooms.values()).find(r => r.members.has(playerId))?.code || null,
       visitingParkOwnerId: playerId,
-      pos: { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null },
+      pos: (existing && existing.pos) ? { ...existing.pos, driving: Boolean(existing.pos.driving) } : { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
       editPermissions
     };
     players.set(playerId, p);
@@ -514,7 +523,7 @@ io.on('connection', (socket) => {
     }
 
     p.visitingParkOwnerId = targetOwnerId;
-    p.pos = { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null };
+    p.pos = { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false };
 
     const isOwner = targetOwnerId === p.playerId;
     const ownerPerms = getPlayerPermissions(targetOwnerId);
