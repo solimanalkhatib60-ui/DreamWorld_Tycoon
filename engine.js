@@ -365,7 +365,8 @@
     });
   }
 
-  const cityHouses = []; // { id, x, z, insideX, insideZ, doorX, doorZ, doorPivot, doorOpenTimer, sidewalkX, sidewalkZ, nextDepartAt, departCooldown }
+  const cityHouses = [];
+  const worldHills = []; // { id, x, z, insideX, insideZ, doorX, doorZ, doorPivot, doorOpenTimer, sidewalkX, sidewalkZ, nextDepartAt, departCooldown }
   let simClock = 0;
   let tabHidden = typeof document !== 'undefined' ? Boolean(document.hidden) : false;
   let playerActiveTimer = 0;
@@ -472,6 +473,7 @@
       [-186, 12, 44, 19], [198, 24, 46, 20], [-148, 168, 42, 16], [156, 166, 44, 17]
     ];
     hillSpots.forEach(([x, z, r, h]) => {
+      worldHills.push({ x, z, r });
       const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hillMat);
       hill.scale.set(1.25, h / r, 1.05);
       hill.position.set(x, -0.6, z);
@@ -789,11 +791,14 @@
     playerState.ridingId = item.uid;
     playerRideSession = {
       phase: 'riding',
+      rideUid: item.uid,
       item,
       def,
       timer: Math.max(7, Math.min(12, def.duration || 9)),
       seatIdx: attached.seatIdx
     };
+    const _rq = rideQueues.get(item.uid);
+    if (_rq) { _rq.opState = 'running'; _rq.runTimer = Math.max(_rq.runTimer || 0, playerRideSession.timer); }
     camState.fpLookYaw = 0;
     camState.fpLookPitch = -0.06;
     if (playerMesh.userData && playerMesh.userData.rig && playerMesh.userData.rig.head) {
@@ -1549,7 +1554,7 @@
     if (!def || (def.type !== 'ride' && def.type !== 'shop' && def.type !== 'restaurant' && def.type !== 'cafe')) return null;
 
     const frontZ = (def.size[1] / 2) + 1.05;
-    const maxQueue = def.type === 'ride' ? Math.max(20, (def.capacity || 6) * 2 + 6) : 10;
+    const maxQueue = 10; // Strictly max 10 visitors waiting per queue
     const boardingPos = toWorldOffset(it, -0.7, frontZ);
     const exitPos = toWorldOffset(it, 1.5, frontZ + 0.5);
     const queueSlots = [];
@@ -1668,11 +1673,11 @@
 
     const readyHomes = cityHouses.filter(h => (h.nextDepartAt || 0) <= simNow);
     let home = null;
-    if (cityHouses.length > 0) {
-      if (readyHomes.length === 0) return false;
+    if (readyHomes.length > 0) {
       home = readyHomes[Math.floor(Math.random() * readyHomes.length)];
       home.nextDepartAt = simNow + (home.departCooldown || 12) + Math.random() * 4;
     }
+    // When all city houses are on cooldown, visitors still arrive continuously from the avenue/gate!
     const gateEntry = toWorldOffset(entrance, -1.2, 2.4);
     const spawnPos = home ? { x: home.insideX, z: home.insideZ } : gateEntry;
     if (home) home.doorOpenTimer = 2.6; // swing front door open as resident walks out!
@@ -2008,8 +2013,9 @@
     const seatedHumans = new Set();
     if (anim && Array.isArray(anim.seats)) {
       for (const seat of anim.seats) {
-        if (!seat || !seat.children) continue;
-        for (const child of seat.children) {
+        const seatObj = (seat && seat.node) ? seat.node : seat;
+        if (!seatObj || !seatObj.children) continue;
+        for (const child of seatObj.children) {
           if (child === playerMesh || (child.userData && child.userData.isRiderHuman)) {
             seatedHumans.add(child);
           }
@@ -4170,6 +4176,21 @@
       if (!blocked) {
         for (const h of cityHouses) {
           if (Math.hypot(nextX - h.x, nextZ - h.z) < 4.6) { blocked = true; break; }
+        }
+      }
+      // Prevent walking/driving inside mountains/hills
+      if (!blocked) {
+        for (const hl of worldHills) {
+          if (Math.hypot(nextX - hl.x, nextZ - hl.z) < hl.r * 1.12) { blocked = true; break; }
+        }
+      }
+      // Prevent walking/driving straight through solid park buildings (except paths, entrances, benches, trash)
+      if (!blocked) {
+        for (const it of state.items) {
+          const d = Cat.getItem(it.id);
+          if (!d || d.type === 'path' || d.type === 'entrance' || d.type === 'bench' || d.type === 'trash' || d.cat === 'paths' || d.cat === 'entrances') continue;
+          const rad = Math.max(d.size[0], d.size[1]) * 0.42;
+          if (rad > 0.6 && Math.hypot(nextX - it.x, nextZ - it.z) < rad) { blocked = true; break; }
         }
       }
 
