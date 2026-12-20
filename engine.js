@@ -268,7 +268,7 @@
       const dx = (Number(member.plotX) || 0) - localOffset.x;
       const dz = (Number(member.plotZ) || 0) - localOffset.z;
       const data = member.parkData || {};
-      const half = Math.max(20, Math.min(58, Number(data.parkHalf) || 20));
+      const half = Math.max(20, Math.min(76, Number(data.parkHalf) || 26));
       const plot = new THREE.Group();
       plot.position.set(dx, 0, dz);
       const grass = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), new THREE.MeshStandardMaterial({ color: 0x68a84f, roughness: 1 }));
@@ -303,7 +303,7 @@
     // Park building coordinates stay local to each owner; this layer uses
     // stable room-wide plot coordinates for the roads between properties.
     const membersBySlot = new Map(members.map(m => [Number(m.plotSlot), m]));
-    const plotHalf = member => Math.max(20, Math.min(58, Number(member && member.parkData && member.parkData.parkHalf) || 20));
+    const plotHalf = member => Math.max(20, Math.min(76, Number(member && member.parkData && member.parkData.parkHalf) || 26));
     const roadSurfaceMat = new THREE.MeshStandardMaterial({ color: 0x3f4b59, roughness: 0.98 });
     const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.9 });
     const laneMat = new THREE.MeshStandardMaterial({ color: 0xf4d35e, roughness: 0.8 });
@@ -723,6 +723,9 @@
 
   const playerState = {
     x: 0,
+    y: 0,
+    vy: 0,
+    grounded: true,
     z: 12,
     rotY: Math.PI,
     speed: 0,
@@ -926,6 +929,7 @@
   if (joyZone) {
     joyZone.addEventListener('pointerdown', e => {
       if (customizingControls) return;
+      if (joy.active && joy.id !== null && joy.id !== e.pointerId) return;
       e.stopPropagation();
       joy.active = true;
       joy.id = e.pointerId;
@@ -940,7 +944,7 @@
     joyZone.addEventListener('pointerup', e => {
       if (e.pointerId === joy.id) resetJoy();
     });
-    joyZone.addEventListener('pointercancel', resetJoy);
+    joyZone.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
     // Touch fallback ONLY when PointerEvent is unavailable — prevents overwriting joy.id on Android/iOS!
     if (!window.PointerEvent) {
       joyZone.addEventListener('touchstart', e => {
@@ -973,7 +977,7 @@
   window.addEventListener('pointerup', e => {
     if (joy.active && e.pointerId === joy.id) resetJoy();
   });
-  window.addEventListener('pointercancel', resetJoy);
+  window.addEventListener('pointercancel', e => { if (joy.active && e.pointerId === joy.id) resetJoy(); });
 
   // Tap toast to dismiss immediately
   const toastEl = document.getElementById('toast');
@@ -3047,7 +3051,7 @@
       return;
     }
     try {
-      socket = io({ transports: ['websocket', 'polling'] });
+      socket = io({ transports: ['websocket', 'polling'], timeout: 8000, reconnectionAttempts: 12 });
       socket.on('connect', () => {
         statusEl.textContent = 'Connected to server ✓';
         const savedCode = safeGet('gv_room_code');
@@ -3056,6 +3060,8 @@
             if (res && res.ok) {
               roomInfo = res.room;
               rebuildSharedWorld();
+              syncRemoteAvatarsFromRoom(res.room);
+              sendMoveNow();
               renderRoomUI();
               showToast(`Reconnected to your friends' world (${res.room.code}).`);
             } else {
@@ -3063,7 +3069,13 @@
               showToast('Your saved room code is no longer available. Create a new room or enter a friend code.');
             }
           });
+        } else if (roomInfo) {
+          syncRemoteAvatarsFromRoom(roomInfo);
+          sendMoveNow();
         }
+      });
+      socket.on('connect_error', () => {
+        statusEl.textContent = 'Connection error — retrying...';
       });
       socket.on('disconnect', () => {
         statusEl.textContent = 'Disconnected — retrying...';
@@ -3071,13 +3083,7 @@
       socket.on('room:updated', ({ room }) => {
         roomInfo = room;
         rebuildSharedWorld();
-        // Clean up any remote avatars that are no longer online in this room
-        if (room && Array.isArray(room.members)) {
-          const onlineIds = new Set(room.members.filter(m => m.online).map(m => m.playerId));
-          remoteAvatars.forEach((_, pid) => {
-            if (!onlineIds.has(pid)) removeRemoteAvatar(pid);
-          });
-        }
+        syncRemoteAvatarsFromRoom(room);
         renderRoomUI();
       });
       socket.on('room:playerJoined', ({ player, room }) => {
@@ -3154,6 +3160,44 @@
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  function sendMoveNow() {
+    if (!socket || !socket.connected || !roomInfo) return;
+    socket.emit('player:move', {
+      x: playerState.x,
+      y: Number(playerState.y) || 0,
+      z: playerState.z,
+      rotY: playerState.rotY,
+      speed: playerState.speed,
+      ridingId: playerState.ridingId,
+      driving: Boolean(state.driving)
+    });
+  }
+
+  function syncRemoteAvatarsFromRoom(room) {
+    if (!room || !Array.isArray(room.members)) return;
+    remoteGroup.visible = true;
+    const onlineIds = new Set();
+    room.members.forEach(m => {
+      if (!m || !m.online || !m.playerId) return;
+      onlineIds.add(m.playerId);
+      if (m.playerId === state.playerId) return;
+      updateRemoteAvatar({
+        playerId: m.playerId,
+        name: m.name,
+        shirtColor: m.shirtColor,
+        visitingParkOwnerId: m.visitingParkOwnerId,
+        plotX: m.plotX,
+        plotZ: m.plotZ,
+        worldPosition: Boolean(m.worldPosition ?? true),
+        driving: Boolean(m.driving ?? (m.pos && m.pos.driving)),
+        pos: m.pos || { x: Number(m.plotX) || 0, y: 0, z: (Number(m.plotZ) || 0) + 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false }
+      });
+    });
+    remoteAvatars.forEach((_, pid) => {
+      if (!onlineIds.has(pid)) removeRemoteAvatar(pid);
+    });
+  }
+
   function removeRemoteAvatar(pid) {
     const r = remoteAvatars.get(pid);
     if (r) {
@@ -3220,7 +3264,7 @@
     if (isNew) {
       const tx = (entry.offset ? entry.offset.x : 0) + entry.pos.x;
       const tz = (entry.offset ? entry.offset.z : 0) + entry.pos.z;
-      entry.mesh.position.set(tx, 0, tz);
+      entry.mesh.position.set(tx, Number(entry.pos.y) || 0, tz);
       entry.mesh.rotation.y = entry.pos.rotY || 0;
       if (entry.car) {
         entry.car.position.set(tx, 0, tz);
@@ -3740,6 +3784,8 @@
       if (res && res.ok) {
         roomInfo = res.room;
         rebuildSharedWorld();
+        syncRemoteAvatarsFromRoom(res.room);
+        sendMoveNow();
         renderRoomUI();
         safeSet('gv_room_code', res.room.code);
         showToast(`Room created! Code: ${res.room.code}`);
@@ -3763,6 +3809,8 @@
       if (!res || !res.ok) return showToast(res?.error || 'Could not join room.');
       roomInfo = res.room;
       rebuildSharedWorld();
+      syncRemoteAvatarsFromRoom(res.room);
+      sendMoveNow();
       safeSet('gv_room_code', res.room.code);
       renderRoomUI();
       showToast(`Joined room ${res.room.code}!`);
@@ -3797,12 +3845,28 @@
     camState.joySens = Number(e.target.value);
     document.getElementById('lbl-joy-sens').textContent = camState.joySens.toFixed(1) + 'x';
   };
+  const jumpBtn = document.getElementById('btn-jump');
+  if (jumpBtn) {
+    const doJump = ev => {
+      if (ev) ev.stopPropagation();
+      if (playerRideSession || state.driving) return;
+      if (playerState.grounded) {
+        playerState.vy = 8.4;
+        playerState.grounded = false;
+        sendMoveNow();
+      }
+    };
+    jumpBtn.addEventListener('pointerdown', doJump);
+    if (!window.PointerEvent) jumpBtn.addEventListener('touchstart', doJump, { passive: true });
+    jumpBtn.addEventListener('click', e => e.stopPropagation());
+  }
   const driveToggle = document.getElementById('btn-drive-toggle');
   if (driveToggle) driveToggle.onclick = () => {
     if (playerRideSession) return showToast('Exit the attraction before driving.');
     state.driving = !state.driving;
     playerCar.visible = state.driving;
     playerMesh.visible = !state.driving;
+    sendMoveNow();
     driveToggle.textContent = state.driving ? '🚶 WALK' : '🚗 DRIVE';
     showToast(state.driving ? 'You are driving. Use the joystick to steer and move.' : 'You are walking again.');
   };
@@ -3919,8 +3983,29 @@
       playerState.speed = 0;
     }
 
+    // Jump physics (works independently on both devices, desktop Spacebar & mobile JUMP button)
+    if (!playerRideSession && !state.driving) {
+      if (keys['Space'] && playerState.grounded) {
+        playerState.vy = 8.4;
+        playerState.grounded = false;
+      }
+      if (!playerState.grounded || playerState.y > 0) {
+        playerState.vy -= 22 * dt;
+        playerState.y += playerState.vy * dt;
+        if (playerState.y <= 0) {
+          playerState.y = 0;
+          playerState.vy = 0;
+          playerState.grounded = true;
+        }
+      }
+    } else {
+      playerState.y = 0;
+      playerState.vy = 0;
+      playerState.grounded = true;
+    }
+
     if (!playerRideSession) {
-      playerMesh.position.set(playerState.x, 0, playerState.z);
+      playerMesh.position.set(playerState.x, playerState.y, playerState.z);
       playerMesh.rotation.y = playerState.rotY;
       playerMesh.visible = !state.driving;
       Mod.animateHuman(playerMesh, state.driving ? 0 : playerState.speed, dt, false);
@@ -3948,7 +4033,9 @@
       } else {
         const targetWorldX = (entry.offset ? entry.offset.x : 0) + entry.pos.x;
         const targetWorldZ = (entry.offset ? entry.offset.z : 0) + entry.pos.z;
+        const targetWorldY = Number(entry.pos.y) || 0;
         entry.mesh.position.x += (targetWorldX - entry.mesh.position.x) * Math.min(1, dt * 10);
+        entry.mesh.position.y += (targetWorldY - entry.mesh.position.y) * Math.min(1, dt * 14);
         entry.mesh.position.z += (targetWorldZ - entry.mesh.position.z) * Math.min(1, dt * 10);
         entry.mesh.rotation.y = entry.pos.rotY || 0;
         Mod.animateHuman(entry.mesh, entry.pos.speed || 0, dt, false);
@@ -3966,12 +4053,12 @@
       moveSyncAccum = 0;
       socket.emit('player:move', {
         x: playerState.x,
-        y: 0,
+        y: Number(playerState.y) || 0,
         z: playerState.z,
         rotY: playerState.rotY,
         speed: playerState.speed,
         ridingId: playerState.ridingId,
-        driving: state.driving
+        driving: Boolean(state.driving)
       });
     }
 
@@ -4177,13 +4264,44 @@
       const tasks = buildPreloadTasks();
       const total = Math.max(1, tasks.length);
 
+      function finishPreloadUI(note) {
+        if (preloadComplete) return;
+        preloadComplete = true;
+        if (pctEl) pctEl.textContent = '100%';
+        if (fillEl) fillEl.style.width = '100%';
+        if (statusEl) statusEl.textContent = 'Ready!';
+        if (detailEl) detailEl.textContent = note || `Loaded ${tasks.length} essential park resources.`;
+        const loadBoxDone = document.getElementById('pregame-loading-box');
+        const startBoxDone = document.getElementById('pregame-start-actions');
+        const playBtnDone = document.getElementById('btn-pregame-play');
+        const subEl = document.getElementById('pregame-subtitle');
+        if (loadBoxDone) loadBoxDone.style.display = 'none';
+        if (subEl) subEl.textContent = 'All essential park resources are ready. Tap PLAY to enter!';
+        if (startBoxDone) startBoxDone.style.display = 'block';
+        if (playBtnDone) playBtnDone.disabled = false;
+      }
+
+      const safetyTimer = setTimeout(() => {
+        if (!preloadComplete) {
+          if (!multiplayerBooted) {
+            multiplayerBooted = true;
+            try { initMultiplayer(); } catch (_e) {}
+          }
+          finishPreloadUI('Ready (fast start).');
+        }
+      }, 18000);
+
       // Continue real progress cleanly from 50% (scripts loaded) -> 100% (essential assets ready)
       for (let i = 0; i < tasks.length; i++) {
+        if (preloadComplete) break;
         const t = tasks[i];
         if (statusEl) statusEl.textContent = t.stage;
         if (detailEl) detailEl.textContent = t.detail;
         try {
-          await t.run();
+          await Promise.race([
+            Promise.resolve().then(() => t.run()),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Task timeout')), 4000))
+          ]);
         } catch (err) {
           if (detailEl) detailEl.textContent = `Skipped non-critical step: ${t.detail}`;
         }
@@ -4193,19 +4311,8 @@
         await yieldFrame();
       }
 
-      preloadComplete = true;
-      if (statusEl) statusEl.textContent = 'Ready!';
-      if (detailEl) detailEl.textContent = `Loaded ${tasks.length} essential park resources.`;
-      const loadBoxDone = document.getElementById('pregame-loading-box');
-      const startBoxDone = document.getElementById('pregame-start-actions');
-      const playBtnDone = document.getElementById('btn-pregame-play');
-      const subEl = document.getElementById('pregame-subtitle');
-      if (loadBoxDone) loadBoxDone.style.display = 'none';
-      if (subEl) subEl.textContent = 'All essential park resources are ready. Tap PLAY to enter!';
-      if (startBoxDone) startBoxDone.style.display = 'block';
-      if (playBtnDone) {
-        playBtnDone.disabled = false;
-      }
+      clearTimeout(safetyTimer);
+      finishPreloadUI(`Loaded ${tasks.length} essential park resources.`);
       return true;
     })();
     return preloadPromise;
