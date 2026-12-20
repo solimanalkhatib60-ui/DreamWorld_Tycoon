@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261220r14',
+    buildVersion: '20261220r16',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -149,7 +149,7 @@ function scheduleDiskSave() {
 loadSavesFromDisk();
 loadRoomsFromDisk();
 
-const EXPANSION_HALVES = [26, 36, 46, 56, 66, 76];
+const EXPANSION_HALVES = [20, 28, 38, 48, 60, 72];
 
 function sanitizeParkData(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -364,7 +364,7 @@ io.on('connection', (socket) => {
         simPaused: true,
         visitorCyclePhase: 'paused_empty',
         expansionLevel: 0,
-        parkHalf: 26,
+        parkHalf: 20,
         items: [],
         employees: [],
         updatedAt: Date.now()
