@@ -687,6 +687,7 @@ io.on('connection', (socket) => {
     }
     const targetOwnerId = String((payload && payload.ownerId) || p.playerId);
     const owner = players.get(targetOwnerId);
+    const savedOwnerPark = persistentParks[targetOwnerId];
     if (!owner) {
       if (typeof cb === 'function') cb({ ok: false, error: 'Player is not online.' });
       return;
