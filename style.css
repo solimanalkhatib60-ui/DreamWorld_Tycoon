@@ -865,3 +865,91 @@ body.ui-minimal #btn-jump { display: none !important; }
 .joystick-hint {
   pointer-events: none !important;
 }
+
+/* ---------- PROFESSIONAL MAIN MENU, MONEY HUD & GROUPED CONTROLS ---------- */
+.menu-btn-stack { display: grid; gap: 10px; width: 100%; }
+.menu-btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pregame-btn.secondary {
+  background: rgba(30, 41, 59, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 14px;
+  padding: 12px 10px;
+}
+.pregame-btn.secondary:active { transform: scale(0.97); }
+.money-primary {
+  font-size: 18px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.3px;
+  color: #fde047 !important;
+  background: rgba(15, 23, 42, 0.94) !important;
+  border: 2px solid rgba(250, 204, 21, 0.55) !important;
+  padding: 8px 14px !important;
+  flex-shrink: 0;
+}
+#gameplay-actions {
+  position: fixed;
+  right: 14px;
+  bottom: 84px;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+#gameplay-actions .action-pill {
+  pointer-events: auto;
+  padding: 11px 16px;
+  border-radius: 14px;
+  font-weight: 800;
+  font-size: calc(13px * var(--btn-scale));
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  min-width: 112px;
+}
+#gameplay-actions .action-pill.drive { background: #0f766e; }
+#gameplay-actions .action-pill.jump { background: #2563eb; }
+#gameplay-actions .action-pill.garage { background: #7c3aed; }
+#gameplay-actions .action-pill.talk { background: #ea580c; }
+body.ui-minimal #gameplay-actions { display: none !important; }
+.save-row, .lb-row, .veh-row, .ach-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.lb-row.is-me {
+  border-color: rgba(250, 204, 21, 0.7);
+  background: rgba(30, 58, 138, 0.45);
+}
+.swatch-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.45);
+  cursor: pointer;
+}
+.swatch-btn.active {
+  border: 3px solid #fde047;
+  transform: scale(1.12);
+}
+.talk-opt-btn {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+.talk-opt-btn:active { transform: scale(0.98); }
