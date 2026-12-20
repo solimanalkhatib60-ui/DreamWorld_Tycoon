@@ -147,7 +147,7 @@ html, body {
   left: 24px;
   width: 148px;
   height: 148px;
-  z-index: 22;
+  z-index: 40;
   touch-action: none;
 }
 
@@ -238,7 +238,6 @@ html, body {
   letter-spacing: 0.5px;
   box-shadow: 0 10px 28px rgba(234, 88, 12, 0.48);
   cursor: pointer;
-  z-index: 24;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -595,4 +594,274 @@ html, body {
   #joystick-zone { width: 124px; height: 124px; bottom: 18px; left: 16px; }
   #joystick-knob { width: 54px; height: 54px; }
   #build-fab { padding: 14px 22px; font-size: 17px; right: 14px; bottom: 18px; }
+}
+
+/* ---------- PRE-GAME START & LOADING SCREEN ---------- */
+#pregame-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 25%, rgba(15, 23, 42, 0.72), rgba(2, 6, 23, 0.94));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  touch-action: manipulation;
+}
+#pregame-overlay.show {
+  display: flex;
+}
+.pregame-card {
+  width: min(520px, 94vw);
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 26px;
+  padding: 30px 26px;
+  text-align: center;
+  color: #f8fafc;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+}
+.pregame-badge {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  margin-bottom: 12px;
+}
+.pregame-title {
+  margin: 0 0 8px;
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.pregame-sub {
+  margin: 0 0 22px;
+  font-size: 15px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+.pregame-btn {
+  width: 100%;
+  min-height: 58px;
+  padding: 16px 24px;
+  border-radius: 18px;
+  border: none;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+.pregame-btn:active {
+  transform: scale(0.97);
+}
+.pregame-btn.primary {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  box-shadow: 0 12px 28px rgba(234, 88, 12, 0.45);
+}
+.pregame-btn.ready {
+  margin-top: 18px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.42);
+}
+.pregame-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.loading-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+#loading-status {
+  color: #f8fafc;
+}
+#loading-pct {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+.loading-track {
+  width: 100%;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.85);
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+#loading-bar-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #10b981);
+  transition: width 0.16s ease-out;
+}
+#loading-detail {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #94a3b8;
+  min-height: 18px;
+}
+@media (max-width: 520px) {
+  .pregame-card { padding: 24px 18px; border-radius: 22px; }
+  .pregame-btn { min-height: 54px; font-size: 17px; }
+}
+
+/* ---------- RESPONSIVE DEVICE UI, CUSTOM CONTROLS & UI VISIBILITY ---------- */
+:root {
+  --btn-scale: 1;
+  --joy-size: 140px;
+}
+body.device-phone { --btn-scale: 0.84; }
+body.device-tablet { --btn-scale: 1.02; }
+body.device-ipad { --btn-scale: 1.08; }
+body.device-desktop { --btn-scale: 1.0; }
+
+#hud-top .hud-btn,
+#hud-top .stat-pill {
+  font-size: calc(13px * var(--btn-scale));
+  padding: calc(8px * var(--btn-scale)) calc(11px * var(--btn-scale));
+}
+body.device-phone #hud-top {
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+}
+body.device-phone #hud-top .hud-group {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+body.device-phone #build-fab {
+  padding: 12px 20px;
+  font-size: 15px;
+  right: 12px;
+  bottom: 14px;
+}
+body.device-tablet #build-fab,
+body.device-ipad #build-fab {
+  transform-origin: bottom right;
+  transform: scale(var(--btn-scale));
+}
+#joystick-zone {
+  width: var(--joy-size) !important;
+  height: var(--joy-size) !important;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#joystick-base {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#joystick-knob {
+  width: 40%;
+  height: 40%;
+  pointer-events: none;
+}
+
+/* Tap-to-dismiss toast */
+#toast.show {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* UI Visibility toggles */
+#btn-show-ui {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 95;
+  display: none;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+body.ui-hide-top #hud-top {
+  display: none !important;
+}
+body.ui-hide-top #btn-show-ui,
+body.ui-minimal #btn-show-ui {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+body.ui-minimal #hud-top,
+body.ui-minimal #visiting-banner,
+body.ui-minimal #toast {
+  display: none !important;
+}
+
+/* Customize button positions drag mode */
+#customize-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+body.customizing-controls #customize-bar {
+  display: flex;
+}
+body.customizing-controls #joystick-zone,
+body.customizing-controls #build-fab,
+body.customizing-controls #btn-drive-toggle {
+  outline: 2px dashed #38bdf8 !important;
+  outline-offset: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Scale drive & jump buttons neatly with button scale */
+#btn-drive-toggle,
+#btn-jump {
+  font-size: calc(14px * var(--btn-scale));
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.ui-minimal #btn-jump { display: none !important; }
+
+/* Ensure joystick zone always accepts touch & never gets blocked by children */
+#joystick-zone {
+  pointer-events: auto !important;
+  touch-action: none !important;
+  z-index: 45;
+}
+#joystick-base,
+#joystick-knob,
+.joystick-hint {
+  pointer-events: none !important;
 }
