@@ -606,10 +606,160 @@ html, body {
   #build-fab { padding: 14px 22px; font-size: 17px; right: 14px; bottom: 18px; }
 }
 
+/* ---------- PRE-GAME START & LOADING SCREEN ---------- */
+#pregame-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 120;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 25%, rgba(15, 23, 42, 0.72), rgba(2, 6, 23, 0.94));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  touch-action: manipulation;
+}
+#pregame-overlay.show {
+  display: flex;
+}
+.pregame-card {
+  width: min(520px, 94vw);
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 26px;
+  padding: 30px 26px;
+  text-align: center;
+  color: #f8fafc;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+}
+.pregame-badge {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  margin-bottom: 12px;
+}
+.pregame-title {
+  margin: 0 0 8px;
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.pregame-sub {
+  margin: 0 0 22px;
+  font-size: 15px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+.pregame-btn {
+  width: 100%;
+  min-height: 58px;
+  padding: 16px 24px;
+  border-radius: 18px;
+  border: none;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+.pregame-btn:active {
+  transform: scale(0.97);
+}
+.pregame-btn.primary {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  box-shadow: 0 12px 28px rgba(234, 88, 12, 0.45);
+}
+.pregame-btn.ready {
+  margin-top: 18px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.42);
+}
+.pregame-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.loading-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+#loading-status {
+  color: #f8fafc;
+}
+#loading-pct {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+.loading-track {
+  width: 100%;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.85);
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+#loading-bar-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #10b981);
+  transition: width 0.16s ease-out;
+}
+#loading-detail {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #94a3b8;
+  min-height: 18px;
+}
+@media (max-width: 520px) {
+  .pregame-card { padding: 24px 18px; border-radius: 22px; }
+  .pregame-btn { min-height: 54px; font-size: 17px; }
+}
+
 </style>
 </head>
 <body>
-  <canvas id="game-canvas"></canvas>
+    <canvas id="game-canvas"></canvas>
+
+  <!-- PRE-GAME START & REAL LOADING SCREEN -->
+  <div id="pregame-overlay" class="show" role="dialog" aria-modal="true" aria-label="Game Loading Screen">
+    <div class="pregame-card">
+      <div class="pregame-badge">🎢 3D Theme Park Tycoon</div>
+      <h1 class="pregame-title">Grand Vista Park Tycoon 3D</h1>
+      <p class="pregame-sub" id="pregame-subtitle">Build rides, manage visitors, and play together in your shared city.</p>
+
+      <div id="pregame-start-actions">
+        <button type="button" id="btn-pregame-play" class="pregame-btn primary">▶ PLAY</button>
+      </div>
+
+      <div id="pregame-loading-box" style="display:none;">
+        <div class="loading-header">
+          <span id="loading-status">Loading Park...</span>
+          <span id="loading-pct">0%</span>
+        </div>
+        <div class="loading-track">
+          <div id="loading-bar-fill"></div>
+        </div>
+        <div id="loading-detail">Initializing essential resources...</div>
+        <button type="button" id="btn-pregame-continue" class="pregame-btn ready" style="display:none;" disabled>CONTINUE →</button>
+      </div>
+    </div>
+  </div>
 
   <!-- TOP HUD -->
   <div id="hud-top">
@@ -7311,14 +7461,211 @@ window.ParkModels = (function () {
     _origLoop(now);
   }
 
-  // Boot & render Frame 1 immediately
-  loadLocal();
-  ensureOwnedParkGate();
+  // ---------- PRE-GAME PROGRESSIVE LOADING SCREEN ----------
+  let gameStarted = false;
+  let preloadPromise = null;
+  let preloadComplete = false;
+  let multiplayerBooted = false;
+  const preloadedAssets = new Set();
+
+  function disposeTempObject(obj) {
+    if (!obj || typeof obj.traverse !== 'function') return;
+    obj.traverse(child => {
+      if (child.geometry && typeof child.geometry.dispose === 'function') {
+        child.geometry.dispose();
+      }
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach(m => {
+          if (m && typeof m.dispose === 'function') m.dispose();
+        });
+      }
+    });
+  }
+
+  function yieldFrame() {
+    return new Promise(resolve => setTimeout(resolve, 16));
+  }
+
+  function buildPreloadTasks() {
+    const tasks = [];
+    // 1. Essential textures & saved park state
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading grass texture', run: () => Tex.grass(12) });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading road & path textures', run: () => { Tex.asphalt(); Tex.stonePath(); } });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading water & sign textures', run: () => { Tex.water(); Tex.signTexture(state.parkName.toUpperCase(), '#1e3a8a', '#fde047'); } });
+    tasks.push({ stage: 'Loading Park...', detail: 'Loading saved park layout', run: () => { loadLocal(); ensureOwnedParkGate(); } });
+
+    // 2. Environment warm-up
+    tasks.push({ stage: 'Preparing Environment...', detail: 'Updating camera & terrain bounds', run: () => { updateCamera(1); rebuildSharedWorld(); } });
+    tasks.push({ stage: 'Preparing Environment...', detail: 'Rendering initial park frame', run: () => { renderer.render(scene, camera); } });
+
+    // 3. Essential building models + any saved placed items (deduplicated)
+    const essentialModels = new Set([
+      'entrance_gate', 'path_stone', 'path_road', 'tree_oak', 'tree_palm',
+      'lamp_post', 'bench_wood', 'trash_bin'
+    ]);
+    state.items.forEach(it => {
+      const def = Cat.getItem(it.id);
+      if (def && def.model) essentialModels.add(def.model);
+    });
+    Array.from(essentialModels).slice(0, 18).forEach(modelId => {
+      tasks.push({
+        stage: 'Loading Buildings...',
+        detail: `Preparing model: ${modelId}`,
+        run: () => {
+          if (preloadedAssets.has('model:' + modelId)) return;
+          const tmp = Mod.buildModel(modelId);
+          disposeTempObject(tmp);
+          preloadedAssets.add('model:' + modelId);
+        }
+      });
+    });
+
+    // 4. Visitor NPC rig warm-up
+    tasks.push({
+      stage: 'Preparing Visitors...',
+      detail: 'Preparing articulated NPC rig & emojis',
+      run: () => {
+        if (preloadedAssets.has('npc:human')) return;
+        const h = Mod.createHuman({ gender: 'male', shirtColor: '#2563eb' });
+        Mod.animateHuman(h, 2.0, 0.016, false);
+        const em = Mod.createEmojiSprite('🙂');
+        disposeTempObject(h);
+        disposeTempObject(em);
+        preloadedAssets.add('npc:human');
+      }
+    });
+
+    // 5. Vehicle warm-up
+    tasks.push({
+      stage: 'Preparing Environment...',
+      detail: 'Preparing player vehicle & controls',
+      run: () => {
+        if (playerCar) playerCar.visible = Boolean(state.driving);
+        if (playerMesh) playerMesh.visible = !Boolean(state.driving);
+      }
+    });
+
+    // 6. Final HUD, multiplayer & frame sync
+    tasks.push({
+      stage: 'Almost Ready...',
+      detail: 'Synchronizing HUD & online services',
+      run: () => {
+        updateHUD();
+        if (!multiplayerBooted) {
+          multiplayerBooted = true;
+          initMultiplayer();
+        }
+        renderer.render(scene, camera);
+      }
+    });
+
+    return tasks;
+  }
+
+  function runProgressivePreload() {
+    if (preloadPromise) return preloadPromise;
+    preloadPromise = (async () => {
+      const statusEl = document.getElementById('loading-status');
+      const pctEl = document.getElementById('loading-pct');
+      const fillEl = document.getElementById('loading-bar-fill');
+      const detailEl = document.getElementById('loading-detail');
+      const contBtn = document.getElementById('btn-pregame-continue');
+
+      const tasks = buildPreloadTasks();
+      const total = Math.max(1, tasks.length);
+
+      for (let i = 0; i < tasks.length; i++) {
+        const t = tasks[i];
+        if (statusEl) statusEl.textContent = t.stage;
+        if (detailEl) detailEl.textContent = t.detail;
+        try {
+          await t.run();
+        } catch (err) {
+          if (detailEl) detailEl.textContent = `Skipped non-critical step: ${t.detail}`;
+        }
+        const pct = Math.min(100, Math.round(((i + 1) / total) * 100));
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        await yieldFrame();
+      }
+
+      preloadComplete = true;
+      if (statusEl) statusEl.textContent = 'Ready!';
+      if (detailEl) detailEl.textContent = `Loaded ${tasks.length} essential park resources.`;
+      if (contBtn) {
+        contBtn.style.display = 'block';
+        contBtn.disabled = false;
+      }
+      return true;
+    })();
+    return preloadPromise;
+  }
+
+  function scheduleBackgroundAssetWarmup() {
+    // Lazily warm remaining catalog model definitions in idle slices without blocking gameplay
+    const queue = Cat.ITEMS
+      .map(i => i.model)
+      .filter(m => m && !preloadedAssets.has('model:' + m));
+    const seen = new Set();
+    const uniqueQueue = queue.filter(m => (seen.has(m) ? false : (seen.add(m), true)));
+    let idx = 0;
+    function step() {
+      if (idx >= uniqueQueue.length) return;
+      const modelId = uniqueQueue[idx++];
+      try {
+        const tmp = Mod.buildModel(modelId);
+        disposeTempObject(tmp);
+        preloadedAssets.add('model:' + modelId);
+      } catch (_e) {}
+      setTimeout(step, 350);
+    }
+    setTimeout(step, 1500);
+  }
+
+  function gatedLoop(now) {
+    if (gameStarted) {
+      // Transition cleanly once into wrappedLoop (which schedules itself)
+      return;
+    }
+    // Gentle scenic preview while on the start/loading screen without advancing gameplay or economy
+    updateCamera(0.016);
+    renderer.render(scene, camera);
+    requestAnimationFrame(gatedLoop);
+  }
+
+  // Wire PLAY and CONTINUE buttons
+  const playBtn = document.getElementById('btn-pregame-play');
+  const contBtn = document.getElementById('btn-pregame-continue');
+  const overlayEl = document.getElementById('pregame-overlay');
+  const startBox = document.getElementById('pregame-start-actions');
+  const loadBox = document.getElementById('pregame-loading-box');
+
+  if (playBtn) {
+    playBtn.addEventListener('click', () => {
+      if (preloadPromise) return;
+      if (startBox) startBox.style.display = 'none';
+      if (loadBox) loadBox.style.display = 'block';
+      runProgressivePreload();
+    });
+  }
+
+  if (contBtn) {
+    contBtn.addEventListener('click', () => {
+      if (!preloadComplete || gameStarted) return;
+      gameStarted = true;
+      if (overlayEl) overlayEl.classList.remove('show');
+      lastT = performance.now();
+      requestAnimationFrame(wrappedLoop);
+      scheduleBackgroundAssetWarmup();
+    });
+  }
+
+  // Initial scenic frame behind the PLAY screen (no gameplay or billing starts until CONTINUE!)
   updateHUD();
   updateCamera(1);
   renderer.render(scene, camera);
-  initMultiplayer();
-  requestAnimationFrame(wrappedLoop);
+  requestAnimationFrame(gatedLoop);
 })();
 
 };
