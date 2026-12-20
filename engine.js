@@ -66,7 +66,15 @@
     items: [], // { uid, id, x, z, rotY, level, priceOverride, isOpen, broken, wear, rating, ratingCount, revenue, totalGuests }
     employees: [], // { uid, type, x, z }
     visitingOwnerId: null, // null or own playerId when home
-    canEditCurrentPark: true
+    canEditCurrentPark: true,
+    mapTheme: 'sunny', // 'sunny' | 'coastal' | 'desert' | 'alpine'
+    selectedVehicle: 'cruiser',
+    vehicleColor: '#0f766e',
+    unlockedVehicles: ['cruiser'],
+    persuadedCount: 0,
+    achievements: [],
+    aiCompetitors: null,
+    lastWeeklyRewardDay: 0
   };
 
   // ---------- THREE.JS SCENE SETUP ----------
@@ -375,7 +383,8 @@
   function getCycleGroupSize(demand, maxCap) {
     const eff = Math.min(demand.targetCap, maxCap);
     if (eff <= 0) return 0;
-    const base = state.rating >= 75 ? 6 : state.rating >= 50 ? 4 : state.rating >= 25 ? 3 : 2;
+    const score = Number(demand && demand.total) || Number(state.ratingScore) || 10;
+    const base = score >= 200 ? 12 : score >= 150 ? 9 : score >= 100 ? 7 : score >= 50 ? 5 : 3;
     return Math.max(1, Math.min(base, eff));
   }
   function setSimPaused(paused, reasonToast) {
@@ -1402,6 +1411,7 @@
       });
     }
 
+    if (typeof appendInspectorColorSwatches === 'function') appendInspectorColorSwatches(actions, it);
     document.getElementById('inspector').classList.add('show');
   }
 
@@ -1751,7 +1761,7 @@
       const d = Cat.getItem(i.id);
       return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe');
     }).length;
-    return Math.max(8, Math.min(60, Math.floor(areaFactor * 0.7) + attractions * 5));
+    return Math.max(10, Math.min(90, Math.floor(areaFactor * 0.85) + attractions * 6));
   }
 
   function countVisitorsNear(x, z, radius = 6.5) {
@@ -2209,28 +2219,28 @@
     let tier, targetCap, spawnInterval;
     if (total >= 300) {
       tier = `World Icon (${total}+)`;
-      targetCap = 55 + Math.floor((total - 300) / 25) * 4;
-      spawnInterval = Math.max(0.75, 1.1 - (total - 300) * 0.001);
+      targetCap = 75 + Math.floor((total - 300) / 25) * 4;
+      spawnInterval = Math.max(0.6, 0.9 - (total - 300) * 0.001);
     } else if (total >= 200) {
       tier = `Mega Resort (${total})`;
-      targetCap = 38 + Math.round(((total - 200) / 100) * 17);
-      spawnInterval = 1.2;
+      targetCap = 56 + Math.round(((total - 200) / 100) * 19);
+      spawnInterval = 1.0;
     } else if (total >= 150) {
       tier = `Major Destination (${total})`;
-      targetCap = 28 + Math.round(((total - 150) / 50) * 10);
-      spawnInterval = 1.6;
+      targetCap = 44 + Math.round(((total - 150) / 50) * 12);
+      spawnInterval = 1.25;
     } else if (total >= 100) {
       tier = `Popular Park (${total})`;
-      targetCap = 18 + Math.round(((total - 100) / 50) * 10);
-      spawnInterval = 2.1;
+      targetCap = 30 + Math.round(((total - 100) / 50) * 14);
+      spawnInterval = 1.5;
     } else if (total >= 50) {
       tier = `Growing Park (${total})`;
-      targetCap = 9 + Math.round(((total - 50) / 50) * 9);
-      spawnInterval = 3.2;
+      targetCap = 14 + Math.round(((total - 50) / 50) * 16);
+      spawnInterval = 2.2;
     } else {
       tier = `New Park (${total})`;
-      targetCap = 2 + Math.round(((total - 10) / 40) * 6);
-      spawnInterval = 5.5;
+      targetCap = 4 + Math.round(((total - 10) / 40) * 10);
+      spawnInterval = 3.5;
     }
 
     state.ratingScore = total;
@@ -2287,27 +2297,27 @@
       syncParkToServer();
     }
 
-    // Organized Visitor Cycle: do NOT spawn next group until previous group has completely left & returned home
-    if (state.isOpen && visitorCyclePhase === 'spawning_group') {
-      spawnCooldown -= dt;
-      const effectiveCap = Math.min(demand.targetCap, maxCap);
-      if (cycleGroupRemaining <= 0 || currentCount >= effectiveCap) {
-        visitorCyclePhase = 'active_visit';
+    // Continuous smart visitor arrivals whenever park is OPEN and below target capacity
+    const effectiveCap = Math.min(demand.targetCap, maxCap);
+    if (state.isOpen && currentCount < effectiveCap) {
+      if (visitorCyclePhase !== 'spawning_group') {
+        visitorCyclePhase = 'spawning_group';
         state.visitorCyclePhase = visitorCyclePhase;
-      } else if (spawnCooldown <= 0) {
+      }
+      spawnCooldown -= dt;
+      if (spawnCooldown <= 0) {
         const ok = spawnVisitor();
         if (ok) {
-          cycleGroupRemaining -= 1;
-          spawnCooldown = Math.max(1.2, Math.min(demand.spawnInterval, 2.8));
-          if (cycleGroupRemaining <= 0) {
-            visitorCyclePhase = 'active_visit';
-            state.visitorCyclePhase = visitorCyclePhase;
-          }
+          if (cycleGroupRemaining > 0) cycleGroupRemaining -= 1;
+          // Popular parks (100+ stars) bring visitors in faster & more steadily!
+          spawnCooldown = Math.max(0.65, Math.min(demand.spawnInterval, 3.0));
         } else {
-          // Wait briefly if houses are still on cooldown or park is full
-          spawnCooldown = 0.8;
+          spawnCooldown = 0.6;
         }
       }
+    } else if (state.isOpen && currentCount >= effectiveCap && visitorCyclePhase === 'spawning_group') {
+      visitorCyclePhase = 'active_visit';
+      state.visitorCyclePhase = visitorCyclePhase;
     } else if (!state.isOpen && visitorCyclePhase === 'spawning_group') {
       // Stop admitting more if owner closes gate mid-group
       cycleGroupRemaining = 0;
@@ -2316,7 +2326,7 @@
     }
 
     // If rating dropped, let excess wandering visitors gradually decide to leave
-    if (state.isOpen && visitors.length > demand.targetCap + 2) {
+    if (state.isOpen && visitors.length > Math.min(maxCap, demand.targetCap + 6)) {
       const excess = visitors.find(v => v.state === 'wandering');
       if (excess) {
         const ent = state.items.find(i => i.id === 'park_entrance');
@@ -3316,6 +3326,14 @@
       isParkFull: state.isParkFull,
       items: state.items,
       employees: state.employees,
+      mapTheme: state.mapTheme || 'sunny',
+      selectedVehicle: state.selectedVehicle || 'cruiser',
+      vehicleColor: state.vehicleColor || '#0f766e',
+      unlockedVehicles: Array.isArray(state.unlockedVehicles) ? state.unlockedVehicles : ['cruiser'],
+      persuadedCount: Number(state.persuadedCount) || 0,
+      achievements: Array.isArray(state.achievements) ? state.achievements : [],
+      aiCompetitors: state.aiCompetitors || null,
+      lastWeeklyRewardDay: Number(state.lastWeeklyRewardDay) || 0,
       updatedAt: Date.now()
     };
   }
@@ -3401,6 +3419,7 @@
     try {
       const snap = getParkSnapshot();
       safeSet(STORAGE_KEY, JSON.stringify(snap));
+      if (typeof saveToActiveSlot === 'function') saveToActiveSlot(snap);
       fetch('/api/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3431,16 +3450,28 @@
         rebuildPlotGeometry(state.parkHalf);
         state.items = Array.isArray(p.items) ? p.items : [];
         state.employees = Array.isArray(p.employees) ? p.employees : [];
+        state.mapTheme = p.mapTheme || state.mapTheme || 'sunny';
+        state.selectedVehicle = p.selectedVehicle || state.selectedVehicle || 'cruiser';
+        state.vehicleColor = p.vehicleColor || state.vehicleColor || '#0f766e';
+        state.unlockedVehicles = Array.isArray(p.unlockedVehicles) && p.unlockedVehicles.length ? p.unlockedVehicles : ['cruiser'];
+        state.persuadedCount = Number(p.persuadedCount) || 0;
+        state.achievements = Array.isArray(p.achievements) ? p.achievements : [];
+        if (Array.isArray(p.aiCompetitors) && p.aiCompetitors.length) state.aiCompetitors = p.aiCompetitors;
+        state.lastWeeklyRewardDay = Number(p.lastWeeklyRewardDay) || 0;
         rebuildAllItems();
         state.items.forEach(syncQueueLayout);
         rebuildStaff();
+        if (typeof applyMapTheme === 'function') applyMapTheme(state.mapTheme);
+        if (typeof applyVehicleColor === 'function') applyVehicleColor(state.vehicleColor);
       }
     } catch (_e) {}
   }
 
   // ---------- UI WIRING ----------
   function updateHUD() {
-    document.getElementById('hud-money').textContent = `💰 ${Math.round(state.money).toLocaleString()}`;
+    document.getElementById('hud-money').textContent = `💰 $${Math.round(state.money).toLocaleString()}`;
+    const _drvBtn = document.getElementById('btn-drive-toggle');
+    if (_drvBtn) _drvBtn.textContent = state.driving ? '🚪 EXIT' : '🚗 VEHICLE';
     const _mc = getSafeParkCapacity(); document.getElementById('hud-visitors').textContent = state.isParkFull ? `⛔ FULL ${visitors.length}/${_mc}` : `👥 ${visitors.length}/${_mc}`;
     document.getElementById('hud-rating').textContent = `⭐ ${state.ratingScore || 10} (→${state.nextMilestone || 50})`;
     const icon = (state.timeMode === 'night' || (state.timeMode === 'auto' && Math.sin(state.dayTime * Math.PI * 2) < 0.08)) ? '🌙' : '☀️';
@@ -3973,7 +4004,8 @@
       moveX /= mLen;
       moveZ /= mLen;
 
-      const baseSpeed = state.driving ? (mag > 0.78 ? 19.5 : 12.5) : (mag > 0.78 ? 7.6 : 4.2); // walk/run/drive
+      const _vehSpd = (typeof getSelectedVehicleStats === 'function') ? getSelectedVehicleStats() : { max: 19.5, cruise: 12.5 };
+      const baseSpeed = state.driving ? (mag > 0.78 ? _vehSpd.max : _vehSpd.cruise) : (mag > 0.78 ? 7.6 : 4.2); // walk/run/drive
       const speed = baseSpeed * mag * Math.max(0.5, Number(camState.joySens) || 1.0);
 
       // Free movement across the ENTIRE city world (140m radius) with solid fence & house collision!
@@ -4144,6 +4176,9 @@
     if (hudTimer >= 0.4) {
       hudTimer = 0;
       updateHUD();
+      if (typeof updateNearbyVisitorPrompt === 'function') updateNearbyVisitorPrompt();
+      if (typeof tickAICompetitors === 'function' && !state.visitingOwnerId && !simPaused) tickAICompetitors(0.4);
+      if (typeof checkAchievements === 'function' && !state.visitingOwnerId) checkAchievements();
     }
 
     if (renderer.shadowMap.enabled) {
@@ -4712,6 +4747,551 @@
       fpsLast = now;
     }
     _origWrappedLoop(now);
+  };
+
+
+  // ---------- MULTI-SAVE PARK MANAGER ----------
+  const SAVES_INDEX_KEY = 'gv_saves_index';
+  const ACTIVE_SAVE_KEY = 'gv_active_save_id';
+
+  function getSavesIndex() {
+    try {
+      const raw = safeGet(SAVES_INDEX_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_e) { return []; }
+  }
+  function setSavesIndex(list) {
+    safeSet(SAVES_INDEX_KEY, JSON.stringify(list));
+  }
+  function saveToActiveSlot(snap) {
+    try {
+      let id = safeGet(ACTIVE_SAVE_KEY);
+      let idx = getSavesIndex();
+      if (!id) {
+        id = 'park_' + Date.now();
+        safeSet(ACTIVE_SAVE_KEY, id);
+      }
+      safeSet('gv_save_' + id, JSON.stringify(snap));
+      const meta = {
+        id,
+        name: snap.parkName || 'My Park',
+        mapTheme: snap.mapTheme || 'sunny',
+        money: Math.round(Number(snap.money) || 0),
+        day: snap.day || 1,
+        ratingScore: snap.ratingScore || 10,
+        itemsCount: Array.isArray(snap.items) ? snap.items.length : 0,
+        updatedAt: Date.now()
+      };
+      const pos = idx.findIndex(x => x.id === id);
+      if (pos >= 0) idx[pos] = meta; else idx.unshift(meta);
+      setSavesIndex(idx);
+    } catch (_e) {}
+  }
+  // Auto-migrate existing single save into multi-save list once
+  (function migrateLegacySave() {
+    if (getSavesIndex().length === 0) {
+      const legacy = safeGet(STORAGE_KEY);
+      if (legacy) {
+        try {
+          const parsed = JSON.parse(legacy);
+          if (parsed && typeof parsed === 'object') saveToActiveSlot(parsed);
+        } catch (_e) {}
+      }
+    }
+  })();
+
+  function loadParkFromSlot(slotId) {
+    const raw = safeGet('gv_save_' + slotId);
+    if (!raw) return showToast('Save data not found.');
+    safeSet(ACTIVE_SAVE_KEY, slotId);
+    safeSet(STORAGE_KEY, raw);
+    loadLocal();
+    ensureOwnedParkGate();
+    updateHUD();
+    const sm = document.getElementById('modal-saves');
+    if (sm) sm.classList.remove('show');
+    showToast(`Loaded "${state.parkName}"!`);
+    if (!gameStarted && preloadComplete) enterGameplayNow();
+  }
+
+  function createFreshPark({ name, mapTheme, budget }) {
+    const newId = 'park_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    safeSet(ACTIVE_SAVE_KEY, newId);
+    state.parkName = (name || 'Grand Vista Park').slice(0, 36);
+    state.mapTheme = mapTheme || 'sunny';
+    state.money = Number(budget) || 10000;
+    state.isOpen = false;
+    state.parkStatus = 'closed';
+    state.entranceFee = 15;
+    state.day = 1;
+    dayTick = 0;
+    state.rating = 0.5;
+    state.ratingScore = 10;
+    state.expansionLevel = 0;
+    state.parkHalf = LAND_EXPANSIONS[0].half;
+    state.dailyIncome = { tickets: 0, rides: 0, food: 0, shops: 0 };
+    state.dailyExpenses = { upkeep: 0, salaries: 0 };
+    state.items = [];
+    state.employees = [];
+    state.persuadedCount = 0;
+    state.achievements = [];
+    state.aiCompetitors = createDefaultAICompetitors();
+    state.lastWeeklyRewardDay = 0;
+    visitors.forEach(v => { if (v.mesh) scene.remove(v.mesh); });
+    visitors.length = 0;
+    rebuildPlotGeometry(state.parkHalf);
+    rebuildAllItems();
+    ensureOwnedParkGate();
+    rebuildStaff();
+    applyMapTheme(state.mapTheme);
+    updateWorldSigns();
+    saveLocal();
+    updateHUD();
+    const nm = document.getElementById('modal-new-park');
+    if (nm) nm.classList.remove('show');
+    const sm = document.getElementById('modal-saves');
+    if (sm) sm.classList.remove('show');
+    showToast(`Created "${state.parkName}" with $${state.money.toLocaleString()}!`);
+    if (!gameStarted && preloadComplete) enterGameplayNow();
+  }
+
+  function renderSavesModal() {
+    const box = document.getElementById('saves-list');
+    if (!box) return;
+    const list = getSavesIndex();
+    const activeId = safeGet(ACTIVE_SAVE_KEY);
+    if (!list.length) {
+      box.innerHTML = '<div class="panel-box" style="text-align:center;color:#94a3b8;">No saved parks yet. Create your first park!</div>';
+      return;
+    }
+    box.innerHTML = '';
+    list.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'save-row';
+      row.innerHTML = `
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:800;font-size:14px;color:${m.id === activeId ? '#fde047' : '#f8fafc'};">${escapeHtml(m.name)}${m.id === activeId ? ' ★' : ''}</div>
+          <div style="font-size:12px;color:#94a3b8;">💰 $${Number(m.money || 0).toLocaleString()} · Day ${m.day || 1} · ⭐ ${m.ratingScore || 10} · ${m.itemsCount || 0} items</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+          <button class="mini-btn blue" data-act="load">Load</button>
+          <button class="mini-btn" data-act="rename">Edit</button>
+          <button class="mini-btn red" data-act="del">Del</button>
+        </div>`;
+      row.querySelector('[data-act="load"]').onclick = () => loadParkFromSlot(m.id);
+      row.querySelector('[data-act="rename"]').onclick = () => {
+        const next = window.prompt('Rename park:', m.name);
+        if (!next || !next.trim()) return;
+        const clean = next.trim().slice(0, 36);
+        const idx = getSavesIndex();
+        const found = idx.find(x => x.id === m.id);
+        if (found) found.name = clean;
+        setSavesIndex(idx);
+        const raw = safeGet('gv_save_' + m.id);
+        if (raw) {
+          try {
+            const p = JSON.parse(raw);
+            p.parkName = clean;
+            safeSet('gv_save_' + m.id, JSON.stringify(p));
+          } catch (_e) {}
+        }
+        if (m.id === activeId) { state.parkName = clean; updateWorldSigns(); }
+        renderSavesModal();
+      };
+      row.querySelector('[data-act="del"]').onclick = () => {
+        if (!window.confirm(`Delete saved park "${m.name}" permanently?`)) return;
+        const idx = getSavesIndex().filter(x => x.id !== m.id);
+        setSavesIndex(idx);
+        safeSet('gv_save_' + m.id, '');
+        if (m.id === activeId) safeSet(ACTIVE_SAVE_KEY, idx[0] ? idx[0].id : '');
+        renderSavesModal();
+        showToast('Saved park deleted.');
+      };
+      box.appendChild(row);
+    });
+  }
+
+  // ---------- MAP THEMES ----------
+  const MAP_THEMES = {
+    sunny:   { sky: 0x7ec8f5, fog: 0x9ad3f5, grass: 0x5ea847 },
+    coastal: { sky: 0x56ccf2, fog: 0x8be0f7, grass: 0x6abf69 },
+    desert:  { sky: 0xf4a261, fog: 0xf6c28b, grass: 0xc2a86b },
+    alpine:  { sky: 0x6fa8dc, fog: 0xa9c8e6, grass: 0x4b8a5b }
+  };
+  function applyMapTheme(themeKey) {
+    const t = MAP_THEMES[themeKey] || MAP_THEMES.sunny;
+    if (scene && scene.background && scene.background.setHex) scene.background.setHex(t.sky);
+    if (scene && scene.fog && scene.fog.color && scene.fog.color.setHex) scene.fog.color.setHex(t.fog);
+  }
+
+  // ---------- BUILDING COLOR CUSTOMIZATION ----------
+  const BUILDING_SWATCHES = [
+    { label: 'Reset', hex: null, bg: '#64748b' },
+    { label: 'Coral', hex: 0xfb7185, bg: '#fb7185' },
+    { label: 'Sky',   hex: 0x38bdf8, bg: '#38bdf8' },
+    { label: 'Gold',  hex: 0xfacc15, bg: '#facc15' },
+    { label: 'Mint',  hex: 0x34d399, bg: '#34d399' },
+    { label: 'Violet',hex: 0xa78bfa, bg: '#a78bfa' }
+  ];
+  function applyBuildingTint(uid, hex) {
+    const mesh = itemMeshes.get(uid);
+    if (!mesh) return;
+    mesh.traverse(obj => {
+      if (obj.isMesh && obj.material && obj.material.color) {
+        if (!obj.userData._origColorHex) obj.userData._origColorHex = obj.material.color.getHex();
+        if (hex === null) obj.material.color.setHex(obj.userData._origColorHex);
+        else obj.material.color.setHex(hex);
+      }
+    });
+  }
+  function appendInspectorColorSwatches(container, it) {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;margin-top:6px;';
+    const lbl = document.createElement('span');
+    lbl.style.cssText = 'font-size:12px;color:#cbd5e1;font-weight:700;';
+    lbl.textContent = 'Color:';
+    wrap.appendChild(lbl);
+    BUILDING_SWATCHES.forEach(sw => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch-btn' + (it.customColor === sw.hex ? ' active' : '');
+      b.style.background = sw.bg;
+      b.title = sw.label;
+      b.onclick = () => {
+        it.customColor = sw.hex;
+        applyBuildingTint(it.uid, sw.hex);
+        saveLocal();
+        wrap.querySelectorAll('.swatch-btn').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        showToast(`Updated color: ${sw.label}`);
+      };
+      wrap.appendChild(b);
+    });
+    container.appendChild(wrap);
+  }
+
+  // ---------- VEHICLE GARAGE & CUSTOMIZATION ----------
+  const VEHICLES = [
+    { id: 'cruiser', name: 'City Cruiser', icon: '🚗', price: 0,     cruise: 12.5, max: 19.5, desc: 'Balanced everyday park & city car.' },
+    { id: 'coupe',   name: 'Sport Coupe',  icon: '🏎️', price: 3500,  cruise: 16.0, max: 25.0, desc: 'Fast & sleek for visiting friends.' },
+    { id: 'buggy',   name: 'Electric Buggy', icon: '🚙', price: 6000, cruise: 14.5, max: 22.5, desc: 'Quiet zero-emission park tourer.' },
+    { id: 'limo',    name: 'VIP Limo',     icon: '🚘', price: 15000, cruise: 18.0, max: 28.0, desc: 'Prestige ride with top speed.' }
+  ];
+  const VEHICLE_COLORS = [
+    { name: 'Teal', hex: '#0f766e' },
+    { name: 'Crimson', hex: '#dc2626' },
+    { name: 'Royal Blue', hex: '#2563eb' },
+    { name: 'Gold', hex: '#d97706' },
+    { name: 'Emerald', hex: '#059669' },
+    { name: 'Midnight', hex: '#1e293b' }
+  ];
+  function getSelectedVehicleStats() {
+    return VEHICLES.find(v => v.id === state.selectedVehicle) || VEHICLES[0];
+  }
+  function applyVehicleColor(hex) {
+    if (!playerCar) return;
+    playerCar.traverse(o => {
+      if (o.isMesh && o.material && o.material.color && o.geometry && o.geometry.type === 'BoxGeometry') {
+        const c = o.material.color;
+        if (o.position.y > 0.3 && o.position.y < 1.15) c.set(hex);
+      }
+    });
+  }
+  function renderGarageModal() {
+    const vBox = document.getElementById('garage-vehicles');
+    const cBox = document.getElementById('garage-colors');
+    if (!vBox || !cBox) return;
+    vBox.innerHTML = '';
+    const unlocked = Array.isArray(state.unlockedVehicles) ? state.unlockedVehicles : ['cruiser'];
+    VEHICLES.forEach(v => {
+      const owns = unlocked.includes(v.id);
+      const active = state.selectedVehicle === v.id;
+      const row = document.createElement('div');
+      row.className = 'veh-row' + (active ? ' is-me' : '');
+      row.innerHTML = `
+        <div>
+          <div style="font-weight:800;">${v.icon} ${v.name}${active ? ' ✓' : ''}</div>
+          <div style="font-size:12px;color:#94a3b8;">${v.desc} · Top Speed ${v.max}</div>
+        </div>
+        <button class="mini-btn ${active ? 'green' : (owns ? 'blue' : '')}">${active ? 'Equipped' : (owns ? 'Select' : `Buy $${v.price.toLocaleString()}`)}</button>`;
+      row.querySelector('button').onclick = () => {
+        if (owns) {
+          state.selectedVehicle = v.id;
+          saveLocal();
+          renderGarageModal();
+          showToast(`Selected ${v.name}!`);
+        } else if (state.money >= v.price) {
+          state.money -= v.price;
+          state.unlockedVehicles = [...unlocked, v.id];
+          state.selectedVehicle = v.id;
+          saveLocal();
+          updateHUD();
+          renderGarageModal();
+          showToast(`Unlocked ${v.name}!`);
+        } else {
+          showToast(`Need $${v.price.toLocaleString()} to unlock ${v.name}.`);
+        }
+      };
+      vBox.appendChild(row);
+    });
+    cBox.innerHTML = '';
+    VEHICLE_COLORS.forEach(col => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch-btn' + (state.vehicleColor === col.hex ? ' active' : '');
+      b.style.background = col.hex;
+      b.title = col.name;
+      b.onclick = () => {
+        state.vehicleColor = col.hex;
+        applyVehicleColor(col.hex);
+        saveLocal();
+        renderGarageModal();
+        showToast(`Paint: ${col.name}`);
+      };
+      cBox.appendChild(b);
+    });
+  }
+
+  // ---------- AI COMPETITORS, LEADERBOARD & ACHIEVEMENTS ----------
+  function createDefaultAICompetitors() {
+    return [
+      { id: 'ai_sun', name: 'Sunburst Kingdom', rides: 3, shops: 2, visitors: 12, cash: 8500, profit: 420, rating: 48, price: 18 },
+      { id: 'ai_aqua', name: 'AquaSplash World', rides: 2, shops: 2, visitors: 9,  cash: 9200, profit: 310, rating: 44, price: 16 },
+      { id: 'ai_star', name: 'Starlight Thrills', rides: 4, shops: 1, visitors: 15, cash: 7800, profit: 510, rating: 52, price: 22 },
+      { id: 'ai_dino', name: 'DinoLand Resort',  rides: 2, shops: 3, visitors: 11, cash: 10200, profit: 390, rating: 46, price: 15 }
+    ];
+  }
+  if (!Array.isArray(state.aiCompetitors) || !state.aiCompetitors.length) {
+    state.aiCompetitors = createDefaultAICompetitors();
+  }
+  let lbSort = 'score';
+  let aiTickAccum = 0;
+  function tickAICompetitors(dt) {
+    aiTickAccum += dt;
+    if (aiTickAccum < 5.0) return;
+    aiTickAccum = 0;
+    state.aiCompetitors.forEach(ai => {
+      const targetVis = Math.max(4, Math.round(ai.rides * 4.5 + ai.shops * 2.5 + (ai.rating - 30) * 0.25 - Math.max(0, ai.price - 20) * 0.6));
+      ai.visitors = Math.max(2, ai.visitors + Math.sign(targetVis - ai.visitors) * (Math.random() < 0.7 ? 1 : 0));
+      const income = Math.round(ai.visitors * (ai.price * 0.35 + ai.rides * 1.6 + ai.shops * 1.2));
+      const expenses = Math.round(ai.rides * 18 + ai.shops * 10);
+      const net = income - expenses;
+      ai.profit = Math.round(ai.profit * 0.8 + net * 0.8);
+      ai.cash += net;
+      if (ai.cash >= 5500 && Math.random() < 0.28) {
+        if (ai.rides <= ai.shops + 1) ai.rides++;
+        else ai.shops++;
+        ai.cash -= 2400;
+        ai.rating = Math.min(98, ai.rating + 3);
+      } else {
+        ai.rating = Math.max(30, Math.min(98, ai.rating + (net > 0 ? 0.4 : -0.3)));
+      }
+    });
+    // Weekly competition cash reward every 7 days
+    if (state.day >= (state.lastWeeklyRewardDay || 0) + 7) {
+      state.lastWeeklyRewardDay = state.day;
+      const rows = getLeaderboardRows('score');
+      const myRank = rows.findIndex(r => r.isMe) + 1;
+      const bonus = myRank === 1 ? 2500 : myRank === 2 ? 1200 : myRank === 3 ? 600 : 250;
+      state.money += bonus;
+      showToast(`🏆 Weekly Result: Rank #${myRank}! Earned $${bonus.toLocaleString()}!`);
+      updateHUD();
+      saveLocal();
+    }
+  }
+  function getLeaderboardRows(sortBy = 'score') {
+    const myProfit = Math.round((state.dailyIncome.tickets + state.dailyIncome.rides + state.dailyIncome.food + state.dailyIncome.shops) - (state.dailyExpenses.upkeep + state.dailyExpenses.salaries));
+    const rows = [
+      {
+        name: state.parkName || 'My Park',
+        visitors: visitors.length,
+        profit: myProfit,
+        rating: Math.round(state.ratingScore || 10),
+        rides: state.items.length,
+        isMe: true
+      },
+      ...state.aiCompetitors.map(ai => ({
+        name: ai.name,
+        visitors: ai.visitors,
+        profit: ai.profit,
+        rating: Math.round(ai.rating),
+        rides: ai.rides + ai.shops,
+        isMe: false
+      }))
+    ];
+    rows.forEach(r => { r.score = Math.round(r.visitors * 10 + r.rating * 5 + Math.max(0, r.profit) * 0.2); });
+    rows.sort((a, b) => (b[sortBy] || 0) - (a[sortBy] || 0));
+    return rows;
+  }
+
+  const ACHIEVEMENTS = [
+    { id: 'first_10',   label: 'Welcome Crowd',     desc: 'Host 10+ visitors',          reward: 1000, check: () => visitors.length >= 10 },
+    { id: 'build_10',   label: 'Park Builder',      desc: 'Place 10+ buildings/rides',  reward: 1500, check: () => state.items.length >= 10 },
+    { id: 'rich_25k',   label: 'Rising Tycoon',     desc: 'Reach $25,000 cash',         reward: 2000, check: () => state.money >= 25000 },
+    { id: 'star_50',    label: 'Guest Favorite',    desc: 'Reach rating score 50+',     reward: 2500, check: () => (state.ratingScore || 0) >= 50 },
+    { id: 'persuade_3', label: 'Master Persuader',  desc: 'Persuade 3+ visitors',       reward: 1200, check: () => (state.persuadedCount || 0) >= 3 },
+    { id: 'rank_1',     label: 'Top Park Champion', desc: 'Hold #1 on Leaderboard',     reward: 3500, check: () => getLeaderboardRows('score')[0]?.isMe }
+  ];
+  function checkAchievements() {
+    if (!Array.isArray(state.achievements)) state.achievements = [];
+    ACHIEVEMENTS.forEach(a => {
+      if (!state.achievements.includes(a.id) && a.check()) {
+        state.achievements.push(a.id);
+        state.money += a.reward;
+        showToast(`🎖️ Trophy Unlocked: ${a.label} (+$${a.reward.toLocaleString()})`);
+        saveLocal();
+      }
+    });
+  }
+  function renderCompeteModal() {
+    const info = document.getElementById('compete-week-info');
+    const lb = document.getElementById('compete-leaderboard');
+    const ach = document.getElementById('compete-achievements');
+    if (!lb || !ach) return;
+    const daysLeft = Math.max(1, 7 - (state.day - (state.lastWeeklyRewardDay || 0)));
+    if (info) info.textContent = `Weekly Competition · Day ${state.day} · Rewards in ${daysLeft} day(s) (#1 wins $2,500)`;
+    const rows = getLeaderboardRows(lbSort);
+    lb.innerHTML = '';
+    rows.forEach((r, idx) => {
+      const div = document.createElement('div');
+      div.className = 'lb-row' + (r.isMe ? ' is-me' : '');
+      div.innerHTML = `
+        <div>
+          <div style="font-weight:800;">#${idx + 1} ${escapeHtml(r.name)}${r.isMe ? ' (YOU)' : ''}</div>
+          <div style="font-size:12px;color:#94a3b8;">👥 ${r.visitors} · 💰 $${r.profit} · ⭐ ${r.rating} · 🎡 ${r.rides}</div>
+        </div>
+        <div style="font-weight:900;color:#fde047;">${r.score} pts</div>`;
+      lb.appendChild(div);
+    });
+    ach.innerHTML = '';
+    const unlocked = Array.isArray(state.achievements) ? state.achievements : [];
+    ACHIEVEMENTS.forEach(a => {
+      const done = unlocked.includes(a.id);
+      const row = document.createElement('div');
+      row.className = 'ach-row';
+      row.innerHTML = `<div><strong>${done ? '🏆' : '🔒'} ${a.label}</strong><div style="font-size:11px;color:#94a3b8;">${a.desc}</div></div><span style="color:${done ? '#4ade80' : '#94a3b8'};font-weight:800;">+$${a.reward.toLocaleString()}</span>`;
+      ach.appendChild(row);
+    });
+  }
+
+  // ---------- VISITOR INTERACTION & PERSUASION ----------
+  const VISITOR_GROUPS = ['Family', 'Teenager', 'Couple', 'Child', 'Friend Group'];
+  const VISITOR_PREFS = ['Roller Coasters', 'Water Rides', 'Food & Cafes', 'Family Rides', 'Gift Shops'];
+  let activeTalkVisitor = null;
+
+  function ensureVisitorProfile(v) {
+    if (!v.profile) {
+      v.profile = {
+        name: ['Alex', 'Maya', 'Omar', 'Lina', 'Noah', 'Sara', 'Leo', 'Zara'][Math.floor(Math.random() * 8)],
+        group: VISITOR_GROUPS[Math.floor(Math.random() * VISITOR_GROUPS.length)],
+        pref: VISITOR_PREFS[Math.floor(Math.random() * VISITOR_PREFS.length)],
+        budget: 45 + Math.floor(Math.random() * 140),
+        persuaded: false
+      };
+    }
+    return v.profile;
+  }
+
+  function findNearestVisitor(maxDist = 6.5) {
+    let best = null, bestD = maxDist;
+    for (let i = 0; i < visitors.length; i++) {
+      const v = visitors[i];
+      if (!v || !v.mesh) continue;
+      const d = Math.hypot(v.mesh.position.x - playerState.x, v.mesh.position.z - playerState.z);
+      if (d < bestD) { bestD = d; best = v; }
+    }
+    return best;
+  }
+
+  function updateNearbyVisitorPrompt() {
+    const btn = document.getElementById('btn-talk-visitor');
+    if (!btn) return;
+    const near = (!state.driving && !playerRideSession) ? findNearestVisitor(6.5) : null;
+    btn.style.display = near ? 'block' : 'none';
+    btn._targetVisitor = near;
+  }
+
+  function openVisitorTalkModal(v) {
+    activeTalkVisitor = v;
+    const prof = ensureVisitorProfile(v);
+    const pEl = document.getElementById('visitor-talk-profile');
+    const rEl = document.getElementById('visitor-talk-response');
+    const oEl = document.getElementById('visitor-talk-options');
+    if (!pEl || !rEl || !oEl) return;
+    pEl.innerHTML = `<strong>${prof.name}</strong> · ${prof.group}<div style="font-size:12px;color:#94a3b8;margin-top:4px;">Loves: ${prof.pref} · Budget: $${prof.budget}</div>`;
+    rEl.textContent = prof.persuaded ? `"Thanks again! I'm already heading to enjoy ${state.parkName}!"` : `"Hey there! Looking for a fun park to visit today."`;
+    const offers = [
+      { label: '🎤 Pitch Park Highlights (Free)', cost: 0, base: 0.35 + Math.min(0.4, (state.ratingScore || 10) / 150) + Math.min(0.2, state.items.length * 0.02), bonusCash: 0 },
+      { label: '🏷️ Offer 25% Discount Coupon (-$15)', cost: 15, base: 0.65, bonusCash: 10 },
+      { label: '🎟️ Offer Free Entry Ticket (-$35)', cost: 35, base: 0.88, bonusCash: 25 },
+      { label: '👑 VIP Promo Pack (-$60)', cost: 60, base: 0.98, bonusCash: 60 }
+    ];
+    oEl.innerHTML = '';
+    offers.forEach(off => {
+      const b = document.createElement('button');
+      b.className = 'talk-opt-btn';
+      b.textContent = off.label;
+      b.onclick = () => {
+        if (prof.persuaded) { rEl.textContent = `"I'm already sold! See you at the rides!"`; return; }
+        if (state.money < off.cost) { rEl.textContent = `Not enough cash ($${off.cost} needed).`; return; }
+        state.money -= off.cost;
+        updateHUD();
+        if (Math.random() <= off.base) {
+          prof.persuaded = true;
+          prof.budget += off.bonusCash;
+          state.persuadedCount = (state.persuadedCount || 0) + 1;
+          // Direct this REAL 3D visitor straight to the park entrance!
+          if (!state.isOpen) { state.isOpen = true; state.parkStatus = 'open'; }
+          v.state = 'entering';
+          v.targetX = (Math.random() - 0.5) * 3;
+          v.targetZ = state.parkHalf - 4;
+          rEl.textContent = `"Deal! ${state.parkName} sounds awesome — I'm heading inside now!"`;
+          showToast(`🤝 ${prof.name} accepted and is heading into your park!`);
+          saveLocal();
+        } else {
+          rEl.textContent = `"Hmm, maybe later! Try a better offer or add more rides."`;
+        }
+      };
+      oEl.appendChild(b);
+    });
+    document.getElementById('modal-visitor-talk').classList.add('show');
+  }
+
+  // ---------- WIRE NEW MENU & MODAL BUTTONS ----------
+  const btnNewGame = document.getElementById('btn-menu-new-game');
+  const btnCreatePark = document.getElementById('btn-menu-create-park');
+  const btnMenuSaves = document.getElementById('btn-menu-saves');
+  const btnMenuSettings = document.getElementById('btn-menu-settings');
+  const btnConfirmNew = document.getElementById('btn-confirm-new-park');
+  const btnSavesCreate = document.getElementById('btn-saves-create-new');
+  const btnCompete = document.getElementById('btn-compete');
+  const btnGarage = document.getElementById('btn-garage');
+  const btnTalk = document.getElementById('btn-talk-visitor');
+
+  if (btnNewGame) btnNewGame.onclick = () => document.getElementById('modal-new-park').classList.add('show');
+  if (btnCreatePark) btnCreatePark.onclick = () => document.getElementById('modal-new-park').classList.add('show');
+  if (btnSavesCreate) btnSavesCreate.onclick = () => { document.getElementById('modal-saves').classList.remove('show'); document.getElementById('modal-new-park').classList.add('show'); };
+  if (btnMenuSaves) btnMenuSaves.onclick = () => { renderSavesModal(); document.getElementById('modal-saves').classList.add('show'); };
+  if (btnMenuSettings) btnMenuSettings.onclick = () => document.getElementById('modal-settings').classList.add('show');
+  if (btnConfirmNew) btnConfirmNew.onclick = () => {
+    const name = document.getElementById('new-park-name').value.trim() || 'Grand Vista Park';
+    const mapTheme = document.getElementById('new-park-map').value || 'sunny';
+    const budget = Number(document.getElementById('new-park-budget').value) || 10000;
+    createFreshPark({ name, mapTheme, budget });
+  };
+  if (btnCompete) btnCompete.onclick = () => { renderCompeteModal(); document.getElementById('modal-compete').classList.add('show'); };
+  document.querySelectorAll('[data-lb-sort]').forEach(b => {
+    b.onclick = () => {
+      lbSort = b.getAttribute('data-lb-sort') || 'score';
+      document.querySelectorAll('[data-lb-sort]').forEach(x => x.classList.toggle('blue', x === b));
+      renderCompeteModal();
+    };
+  });
+  if (btnGarage) btnGarage.onclick = () => { renderGarageModal(); document.getElementById('modal-garage').classList.add('show'); };
+  if (btnTalk) btnTalk.onclick = () => {
+    const target = btnTalk._targetVisitor || findNearestVisitor(7.5);
+    if (target) openVisitorTalkModal(target);
   };
 
   // Start REAL asset preloading immediately while keeping the full-screen loading screen visible
