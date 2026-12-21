@@ -202,8 +202,19 @@
   const canvas = document.getElementById('game-canvas');
   let renderer;
   const isTouchLite = /Android|iPhone|iPad|Mobile|Tablet/i.test(navigator.userAgent || '') || ('ontouchstart' in window);
+  const _devMem = Number(navigator.deviceMemory) || 0;
+  const _cpuCores = Number(navigator.hardwareConcurrency) || 0;
+  const _isOldAndroid = /Android\s+([5-9]|10)\b/i.test(navigator.userAgent || '');
+  const isLowEndDevice = isTouchLite && ((_devMem > 0 && _devMem <= 3) || (_cpuCores > 0 && _cpuCores <= 4) || _isOldAndroid);
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouchLite, powerPreference: 'high-performance', alpha: false });
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !isTouchLite,
+      powerPreference: isLowEndDevice ? 'low-power' : 'high-performance',
+      alpha: false,
+      stencil: false,
+      preserveDrawingBuffer: false
+    });
   } catch (err) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -218,11 +229,11 @@
   }
   const initW = Math.max(window.innerWidth || 1280, 320);
   const initH = Math.max(window.innerHeight || 720, 240);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchLite ? 1.15 : 1.5)); // smooth 30-60 FPS on Galaxy Tab A8
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEndDevice ? 0.85 : (isTouchLite ? 1.0 : 1.5))); // smooth FPS on older phones & Galaxy Tab A8
   renderer.setSize(initW, initH, false);
   canvas.style.width = '100%';
   canvas.style.height = '100%';
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !isLowEndDevice; // skip expensive shadow passes on older phones/low-RAM devices
   renderer.shadowMap.type = isTouchLite ? (THREE.BasicShadowMap || THREE.PCFShadowMap) : THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -232,7 +243,7 @@
   scene.background = new THREE.Color(0x7cc4f5);
   scene.fog = new THREE.FogExp2(0xc4e5f7, 0.0011);
 
-  const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.5, 1800);
+  const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.5, isLowEndDevice ? 900 : 1800);
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.78);
@@ -2101,7 +2112,7 @@
   function getConfiguredVisitorLimit() {
     const saved = Number(safeGet('gv_visitor_limit'));
     if (saved === 30 || saved === 60 || saved === 90) return saved;
-    return isTouchLite ? 60 : 90;
+    return isLowEndDevice ? 32 : (isTouchLite ? 55 : 90);
   }
 
   function getSafeParkCapacity() {
@@ -4135,7 +4146,7 @@
         return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe');
       });
       if (state.isOpen || hasAttractions) {
-        const targetVis = Math.max(8, Math.min(20, Number(parkData.visitorCount) || 10));
+        const targetVis = isLowEndDevice ? Math.max(5, Math.min(10, Number(parkData.visitorCount) || 7)) : Math.max(8, Math.min(20, Number(parkData.visitorCount) || 10));
         for (let i = 0; i < targetVis; i++) {
           try { spawnVisitor(); } catch (_e) {}
         }
@@ -5250,8 +5261,11 @@
         const r = sharedWorldAnimatedRides[i];
         const rdx = r.worldX - camera.position.x;
         const rdz = r.worldZ - camera.position.z;
-        if (rdx * rdx + rdz * rdz < 67600) {
-          Mod.animateBuilding(r.mesh, dt, false, r.broken, false, r.isOpen);
+        const maxDistSq = isLowEndDevice ? 19600 : 67600;
+        if (rdx * rdx + rdz * rdz < maxDistSq) {
+          if (!isLowEndDevice || ((i + (wrappedLoop._sFrame || 0)) % 2 === 0)) {
+            Mod.animateBuilding(r.mesh, isLowEndDevice ? dt * 2 : dt, false, r.broken, false, r.isOpen);
+          }
         }
       }
     }
@@ -5360,7 +5374,7 @@
     }
 
     if (renderer.shadowMap.enabled) {
-      wrappedLoop._sFrame = ((wrappedLoop._sFrame || 0) + 1) % (isTouchLite ? 4 : 2);
+      wrappedLoop._sFrame = ((wrappedLoop._sFrame || 0) + 1) % (isTouchLite ? 8 : 2);
       if (wrappedLoop._sFrame === 0) renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(scene, camera);
@@ -5915,7 +5929,7 @@
     if (now - fpsLast >= 850) {
       const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
       if (gfxMode === 'auto') {
-        if (fps < 26 && renderer.shadowMap.enabled) {
+        if (fps < 28 && (renderer.shadowMap.enabled || renderer.getPixelRatio() > 0.78)) {
           applyGraphicsPreset('low');
         } else if (fps > 50 && !renderer.shadowMap.enabled) {
           applyGraphicsPreset('medium');
@@ -6635,7 +6649,7 @@
 
   function ensureRainSystem() {
     if (rainPoints) return rainPoints;
-    const count = isTouchLite ? 180 : 320;
+    const count = isLowEndDevice ? 60 : (isTouchLite ? 140 : 320);
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 120;
@@ -6663,7 +6677,7 @@
     updateHUD();
     const palette = [0xfacc15, 0xfb7185, 0x38bdf8, 0x4ade80, 0xc084fc];
     for (let b = 0; b < 3; b++) {
-      const count = isTouchLite ? 28 : 44;
+      const count = isLowEndDevice ? 12 : (isTouchLite ? 24 : 44);
       const pos = new Float32Array(count * 3);
       const vel = [];
       const ox = (Math.random() - 0.5) * 28;
