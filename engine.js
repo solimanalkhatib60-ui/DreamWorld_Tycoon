@@ -1299,6 +1299,7 @@
           m.position.set(x, 0, z);
           m.rotation.y = rotY;
         }
+        if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(state.parkHalf);
         showToast(`Moved ${itemDef.name}.`);
       }
     } else {
@@ -1332,6 +1333,7 @@
       state.items.push(newItem);
       spawnItemMesh(newItem);
       syncQueueLayout(newItem);
+      if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(state.parkHalf);
       showToast(`Built ${itemDef.name}! (-$${effectivePrice.toLocaleString()})`);
       if (typeof ParkAudio !== 'undefined') ParkAudio.sfx('build');
     }
@@ -3245,6 +3247,7 @@
 
   function reconcileParkLayoutAfterExpansion(newHalf) {
     rebuildPlotGeometry(newHalf);
+    if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(newHalf);
 
     // 1. Move main park_entrance gate cleanly to the new south perimeter fence opening
     const entrance = state.items.find(i => i.id === 'park_entrance');
@@ -6167,6 +6170,86 @@
     { id: 'fence_east',    name: 'Park Fence Banner (East)',  zone: 'fence',    x:  11, y: 0, z: 20.6, ry: 0,     isBanner: true  }
   ];
 
+  function isAdSpotClear(cx, cz, clearance, parkHalf, isBanner) {
+    // Keep fence banners strictly OUTSIDE the south boundary; keep billboards outside all building footprints
+    if (!isBanner && Math.abs(cx) < parkHalf + 1.5 && cz < parkHalf + 3.5 && cz > -parkHalf - 3.5) {
+      return false;
+    }
+    // Keep main entrance gate corridor wide open for visitors
+    if (Math.abs(cx) < 8.5 && cz > parkHalf - 4 && cz < parkHalf + 14) {
+      return false;
+    }
+    const items = Array.isArray(state.items) ? state.items : [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const def = Cat.getItem(it.id);
+      const sx = (def && def.size ? def.size[0] : 4) * 0.5;
+      const sz = (def && def.size ? def.size[1] : 4) * 0.5;
+      if (Math.abs(cx - it.x) < sx + clearance && Math.abs(cz - it.z) < sz + clearance) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function findClearAdSpot(targetX, targetZ, clearance, parkHalf, isBanner, pushSignX) {
+    if (isAdSpotClear(targetX, targetZ, clearance, parkHalf, isBanner)) {
+      return { x: targetX, z: targetZ };
+    }
+    const dirX = pushSignX || (targetX < 0 ? -1 : 1);
+    for (let ring = 1; ring <= 14; ring++) {
+      const step = ring * 3.5;
+      const candidates = [
+        { x: targetX + dirX * step, z: targetZ },
+        { x: targetX, z: targetZ + step },
+        { x: targetX + dirX * step, z: targetZ + step * 0.6 },
+        { x: targetX - dirX * step * 0.5, z: targetZ + step }
+      ];
+      for (const c of candidates) {
+        if (isAdSpotClear(c.x, c.z, clearance, parkHalf, isBanner)) {
+          return c;
+        }
+      }
+    }
+    // Guaranteed safe fallback outside south-east/south-west perimeter
+    return { x: dirX * (parkHalf + clearance + 6), z: Math.max(targetZ, parkHalf + clearance + 6) };
+  }
+
+  function repositionAdBillboardsForLand(halfOverride) {
+    const parkHalf = Math.max(20, Number(halfOverride || state.parkHalf || (LAND_EXPANSIONS[state.expansionLevel || 0]?.half) || 20));
+    const slotGoals = {
+      fence_west:    { x: -Math.max(11, Math.round(parkHalf * 0.44)), z: parkHalf + 1.0,                                 ry: 0,     clear: 2.6, isBanner: true,  dir: -1 },
+      fence_east:    { x:  Math.max(11, Math.round(parkHalf * 0.44)), z: parkHalf + 1.0,                                 ry: 0,     clear: 2.6, isBanner: true,  dir:  1 },
+      entrance_west: { x: -Math.max(14, Math.round(parkHalf * 0.46)), z: Math.max(parkHalf + 11, 72),                    ry: 0.25,  clear: 5.5, isBanner: false, dir: -1 },
+      entrance_east: { x:  Math.max(14, Math.round(parkHalf * 0.46)), z: Math.max(parkHalf + 11, 72),                    ry: -0.25, clear: 5.5, isBanner: false, dir:  1 },
+      roadside_west: { x: -Math.max(30, Math.round(parkHalf * 0.85)), z: Math.max(parkHalf + 18, CITY_AVENUE_Z - 4),     ry: 0.12,  clear: 5.5, isBanner: false, dir: -1 },
+      roadside_east: { x:  Math.max(30, Math.round(parkHalf * 0.85)), z: Math.max(parkHalf + 18, CITY_AVENUE_Z - 4),     ry: -0.12, clear: 5.5, isBanner: false, dir:  1 },
+      highway_west:  { x: -Math.max(56, Math.round(parkHalf * 1.15)), z: Math.max(parkHalf + 22, CITY_AVENUE_Z - 2),     ry: 0.18,  clear: 6.0, isBanner: false, dir: -1 },
+      highway_east:  { x:  Math.max(56, Math.round(parkHalf * 1.15)), z: Math.max(parkHalf + 22, CITY_AVENUE_Z - 2),     ry: -0.18, clear: 6.0, isBanner: false, dir:  1 }
+    };
+    const placed = [];
+    AD_SLOTS.forEach(sp => {
+      const g = slotGoals[sp.id];
+      if (!g) return;
+      let pos = findClearAdSpot(g.x, g.z, g.clear, parkHalf, g.isBanner, g.dir);
+      // Avoid stacking two billboards on top of each other
+      for (let k = 0; k < 6; k++) {
+        const clash = placed.some(p => Math.hypot(p.x - pos.x, p.z - pos.z) < (g.isBanner ? 7.2 : 10.5));
+        if (!clash) break;
+        pos = { x: pos.x + g.dir * 8.5, z: pos.z + 2.5 };
+      }
+      placed.push(pos);
+      sp.x = Math.round(pos.x * 10) / 10;
+      sp.z = Math.round(pos.z * 10) / 10;
+      sp.ry = g.ry;
+      const bb = cityBillboards.find(b => b.id === sp.id);
+      if (bb && bb.group) {
+        bb.group.position.set(sp.x, 0, sp.z);
+        bb.group.rotation.y = sp.ry;
+      }
+    });
+  }
+
   function initCityBillboards() {
     if (cityBillboards.length > 0) return;
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 });
@@ -6569,6 +6652,7 @@
 
   // Initialize city billboards immediately so they are always visible in the 3D world
   initCityBillboards();
+  repositionAdBillboardsForLand(state.parkHalf);
   updateCityBillboards();
 
   // ---------- EVENTS, MARKETING, LOANS & CHARACTER PANEL ----------
