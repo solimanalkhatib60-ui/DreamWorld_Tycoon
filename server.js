@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261221r18',
+    buildVersion: '20261221r19',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -786,6 +786,36 @@ io.on('connection', (socket) => {
       message: text,
       ts: Date.now()
     });
+  });
+
+  // Competitive advertising bidding relay between players in the same room
+  socket.on('ad:bid', ({ slotId, bidAmount, companyName, holderName, holderId, tagline, color, days } = {}, cb) => {
+    const code = socketToRoom.get(socket.id);
+    if (!code) return cb && cb({ ok: false, error: 'Not in a room.' });
+    const room = rooms.get(code);
+    if (!room) return cb && cb({ ok: false, error: 'Room not found.' });
+    if (!room.adContracts) room.adContracts = {};
+    const cur = room.adContracts[slotId];
+    const bid = Math.max(0, Math.round(Number(bidAmount) || 0));
+    const minRequired = cur ? Math.max(cur.finalPrice + 200, Math.round(cur.finalPrice * 1.1)) : 200;
+    if (bid < minRequired) {
+      return cb && cb({ ok: false, error: `Bid must be at least $${minRequired.toLocaleString()}.`, minRequired });
+    }
+    const prevHolder = cur ? { holderId: cur.holderId, holderName: cur.holderName, prevPrice: cur.finalPrice } : null;
+    room.adContracts[slotId] = {
+      slotId,
+      finalPrice: bid,
+      companyName: String(companyName || (cur && cur.companyName) || 'Sponsor').slice(0, 40),
+      holderName: String(holderName || 'Rival Park').slice(0, 40),
+      holderId: String(holderId || socket.id),
+      tagline: String(tagline || (cur && cur.tagline) || 'OFFICIAL SPONSOR').slice(0, 48),
+      color: String(color || (cur && cur.color) || '#0284c7').slice(0, 16),
+      remainingDays: Math.max(1, Math.round(Number(days) || 5)),
+      status: 'active',
+      updatedAt: Date.now()
+    };
+    io.to(code).emit('ad:outbid', { slotId, contract: room.adContracts[slotId], prevHolder });
+    if (cb) cb({ ok: true, contract: room.adContracts[slotId], prevHolder });
   });
 
   socket.on('disconnect', () => {
