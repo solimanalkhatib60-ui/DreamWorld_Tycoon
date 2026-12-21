@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261221r23',
+    buildVersion: '20261221r24',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -164,7 +164,32 @@ function sanitizeParkData(data) {
   const rawRating = Number(data.rating);
   const rating = Number.isFinite(rawRating) ? Math.min(5, Math.max(0, rawRating)) : 0; // Separate 0–5 star rating
 
+  const adSlotContracts = {};
+  if (data.adSlotContracts && typeof data.adSlotContracts === 'object' && !Array.isArray(data.adSlotContracts)) {
+    for (const [slotId, contract] of Object.entries(data.adSlotContracts)) {
+      if (!slotId || !contract || typeof contract !== 'object') continue;
+      adSlotContracts[String(slotId).slice(0, 32)] = {
+        slotId: String(contract.slotId || slotId).slice(0, 32),
+        companyId: typeof contract.companyId === 'string' ? contract.companyId.slice(0, 32) : '',
+        companyName: typeof contract.companyName === 'string' ? contract.companyName.slice(0, 40) : '',
+        holderId: typeof contract.holderId === 'string' ? contract.holderId.slice(0, 64) : '',
+        holderName: typeof contract.holderName === 'string' ? contract.holderName.slice(0, 40) : '',
+        role: contract.role === 'agency' ? 'agency' : 'sponsor',
+        tagline: typeof contract.tagline === 'string' ? contract.tagline.slice(0, 60) : '',
+        color: typeof contract.color === 'string' ? contract.color.slice(0, 16) : '#0284c7',
+        originalPrice: Number.isFinite(Number(contract.originalPrice)) ? Math.max(0, Math.round(Number(contract.originalPrice))) : 0,
+        finalPrice: Number.isFinite(Number(contract.finalPrice)) ? Math.max(0, Math.round(Number(contract.finalPrice))) : 0,
+        remainingDays: Number.isFinite(Number(contract.remainingDays)) ? Math.max(0, Math.round(Number(contract.remainingDays))) : 0,
+        days: Number.isFinite(Number(contract.days)) ? Math.max(0, Math.round(Number(contract.days))) : 0,
+        boost: Number.isFinite(Number(contract.boost)) ? Number(contract.boost) : 0,
+        status: typeof contract.status === 'string' ? contract.status.slice(0, 20) : 'pending',
+        paid: Boolean(contract.paid)
+      };
+    }
+  }
+
   return {
+    playerName: typeof data.playerName === 'string' ? data.playerName.slice(0, 24) : undefined,
     parkName: typeof data.parkName === 'string' ? data.parkName.slice(0, 40) : 'Grand Vista Park',
     cityName: typeof data.cityName === 'string' ? data.cityName.slice(0, 32) : 'Sunburst City',
     money: Number.isFinite(Number(data.money)) ? Number(data.money) : 10000,
@@ -172,6 +197,7 @@ function sanitizeParkData(data) {
     parkStatus: (data.parkStatus === 'open' || data.isOpen) ? 'open' : 'closed',
     entranceFee: Number.isFinite(Number(data.entranceFee)) ? Math.max(0, Number(data.entranceFee)) : 15,
     day: Number.isFinite(Number(data.day)) ? Math.max(1, Number(data.day)) : 1,
+    dayTick: Number.isFinite(Number(data.dayTick)) ? Math.max(0, Math.round(Number(data.dayTick))) : 0,
     rating,
     ratingScore,
     visitorCount: Number.isFinite(Number(data.visitorCount)) ? Math.max(0, Math.floor(Number(data.visitorCount))) : 0,
@@ -181,8 +207,15 @@ function sanitizeParkData(data) {
     visitorCyclePhase: typeof data.visitorCyclePhase === 'string' ? data.visitorCyclePhase.slice(0, 24) : 'paused_empty',
     expansionLevel: expLevel,
     parkHalf,
+    mapTheme: typeof data.mapTheme === 'string' ? data.mapTheme.slice(0, 24) : 'sunny',
     items,
     employees: Array.isArray(data.employees) ? data.employees.slice(0, 120) : [],
+    marketingBonus: Number.isFinite(Number(data.marketingBonus)) ? Math.max(0, Math.round(Number(data.marketingBonus))) : 0,
+    marketingCampaigns: Array.isArray(data.marketingCampaigns) ? data.marketingCampaigns.slice(0, 20) : [],
+    adSlotContracts,
+    adTransactions: Array.isArray(data.adTransactions) ? data.adTransactions.slice(-60) : [],
+    loanBalance: Number.isFinite(Number(data.loanBalance)) ? Math.max(0, Math.round(Number(data.loanBalance))) : 0,
+    loanPayment: Number.isFinite(Number(data.loanPayment)) ? Math.max(0, Math.round(Number(data.loanPayment))) : 0,
     updatedAt: Date.now()
   };
 }
@@ -198,6 +231,9 @@ app.post('/api/save', (req, res) => {
 
   const clean = sanitizeParkData(parkData);
   if (!clean) return res.status(400).json({ ok: false, error: 'Invalid parkData' });
+  if (!clean.playerName && persistentParks[safeId] && persistentParks[safeId].playerName) {
+    clean.playerName = persistentParks[safeId].playerName;
+  }
 
   persistentParks[safeId] = clean;
   const onlineOwner = players.get(safeId);
@@ -271,12 +307,15 @@ function getRoomSummary(room) {
     const saved = persistentParks[pid];
     const slot = ensureRoomPlotSlot(room, pid);
     const plotOffset = plotOffsetForSlot(slot);
+    const visitOwnerId = (p && p.visitingParkOwnerId) ? p.visitingParkOwnerId : pid;
+    const visitSlot = room.members.has(visitOwnerId) ? ensureRoomPlotSlot(room, visitOwnerId) : slot;
+    const avatarOffset = plotOffsetForSlot(visitSlot);
     members.push({
       playerId: pid,
       name: p ? p.name : (saved && saved.playerName) || 'Friend',
       shirtColor: p ? p.shirtColor : '#2563eb',
       parkName: p ? p.parkName : (saved && saved.parkName) || 'Friend Park',
-      visitingParkOwnerId: p ? p.visitingParkOwnerId : pid,
+      visitingParkOwnerId: visitOwnerId,
       online: Boolean(p),
       plotSlot: slot,
       plotX: plotOffset.x,
@@ -284,11 +323,11 @@ function getRoomSummary(room) {
       driving: Boolean(p && p.pos && p.pos.driving),
       pos: p && p.pos ? {
         ...p.pos,
-        x: (Number(p.pos.x) || 0) + plotOffset.x,
+        x: (Number(p.pos.x) || 0) + avatarOffset.x,
         y: Number(p.pos.y) || 0,
-        z: (Number(p.pos.z) || 0) + plotOffset.z,
+        z: (Number(p.pos.z) || 0) + avatarOffset.z,
         driving: Boolean(p.pos.driving)
-      } : { x: plotOffset.x, y: 0, z: plotOffset.z + 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
+      } : { x: plotOffset.x, y: 0, z: plotOffset.z + 18, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
       worldPosition: true,
       parkData: p ? p.parkData : (saved || null),
       canEditMap: Array.from((p && p.editPermissions) || getPlayerPermissions(pid))
@@ -388,6 +427,7 @@ io.on('connection', (socket) => {
       pos: (existing && existing.pos) ? { ...existing.pos, driving: Boolean(existing.pos.driving) } : { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
       editPermissions
     };
+    parkSnapshot.playerName = cleanName;
     players.set(playerId, p);
     persistentParks[playerId] = parkSnapshot;
     scheduleDiskSave();
@@ -522,28 +562,37 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const targetParkData = owner ? owner.parkData : savedOwnerPark;
+    const targetHalf = Math.max(20, Number(targetParkData && targetParkData.parkHalf) || 20);
+    const spawnZ = Math.max(8, targetHalf - 5);
     p.visitingParkOwnerId = targetOwnerId;
-    p.pos = { x: 0, y: 0, z: 22, rotY: Math.PI, speed: 0, ridingId: null, driving: false };
+    p.pos = { x: 0, y: 0, z: spawnZ, rotY: Math.PI, speed: 0, ridingId: null, driving: false };
 
     const isOwner = targetOwnerId === p.playerId;
     const ownerPerms = getPlayerPermissions(targetOwnerId);
     const canEdit = isOwner || ownerPerms.has(p.playerId);
+    const ownerSlot = ensureRoomPlotSlot(room, targetOwnerId);
+    const ownerOffset = plotOffsetForSlot(ownerSlot);
 
     io.to(p.roomCode).emit('player:parkChanged', {
       playerId: p.playerId,
       name: p.name,
       shirtColor: p.shirtColor,
       visitingParkOwnerId: targetOwnerId,
-      pos: p.pos
+      plotX: ownerOffset.x,
+      plotZ: ownerOffset.z,
+      worldPosition: true,
+      driving: false,
+      pos: { ...p.pos, x: p.pos.x + ownerOffset.x, z: p.pos.z + ownerOffset.z }
     });
 
     if (typeof cb === 'function') {
       cb({
         ok: true,
         ownerId: targetOwnerId,
-        ownerName: owner ? owner.name : 'Friend',
+        ownerName: owner ? owner.name : ((savedOwnerPark && savedOwnerPark.playerName) || 'Friend'),
         canEdit,
-        parkData: owner ? owner.parkData : savedOwnerPark
+        parkData: targetParkData
       });
     }
   });
@@ -622,12 +671,17 @@ io.on('connection', (socket) => {
       driving: Boolean(payload.driving)
     };
     const activeRoom = rooms.get(p.roomCode);
-    const plotOffset = getPlayerPlotOffset(p, activeRoom);
+    const visitOwnerId = p.visitingParkOwnerId || p.playerId;
+    const plotOffset = (activeRoom && activeRoom.members.has(visitOwnerId))
+      ? plotOffsetForSlot(ensureRoomPlotSlot(activeRoom, visitOwnerId))
+      : getPlayerPlotOffset(p, activeRoom);
     socket.to(p.roomCode).emit('player:moved', {
       playerId: p.playerId,
       name: p.name,
       shirtColor: p.shirtColor,
-      visitingParkOwnerId: p.visitingParkOwnerId,
+      visitingParkOwnerId: visitOwnerId,
+      plotX: plotOffset.x,
+      plotZ: plotOffset.z,
       worldPosition: true,
       driving: Boolean(p.pos.driving),
       pos: { ...p.pos, x: p.pos.x + plotOffset.x, z: p.pos.z + plotOffset.z }
@@ -755,21 +809,41 @@ io.on('connection', (socket) => {
     const targetOwnerId = String((payload && payload.ownerId) || p.playerId);
     const owner = players.get(targetOwnerId);
     const savedOwnerPark = persistentParks[targetOwnerId];
-    if (!owner) {
-      if (typeof cb === 'function') cb({ ok: false, error: 'Player is not online.' });
+    if (!owner && !savedOwnerPark) {
+      if (typeof cb === 'function') cb({ ok: false, error: 'Friend park save not found.' });
       return;
     }
+    const targetParkData = owner ? owner.parkData : savedOwnerPark;
+    const targetHalf = Math.max(20, Number(targetParkData && targetParkData.parkHalf) || 20);
     p.visitingParkOwnerId = targetOwnerId;
+    p.pos = { x: 0, y: 0, z: Math.max(8, targetHalf - 5), rotY: Math.PI, speed: 0, ridingId: null, driving: false };
     const isOwner = targetOwnerId === p.playerId;
     const ownerPerms = getPlayerPermissions(targetOwnerId);
     const canEdit = isOwner || ownerPerms.has(p.playerId);
+    if (p.roomCode) {
+      const room = rooms.get(p.roomCode);
+      const ownerOffset = (room && room.members.has(targetOwnerId))
+        ? plotOffsetForSlot(ensureRoomPlotSlot(room, targetOwnerId))
+        : { x: 0, z: 0 };
+      io.to(p.roomCode).emit('player:parkChanged', {
+        playerId: p.playerId,
+        name: p.name,
+        shirtColor: p.shirtColor,
+        visitingParkOwnerId: targetOwnerId,
+        plotX: ownerOffset.x,
+        plotZ: ownerOffset.z,
+        worldPosition: true,
+        driving: false,
+        pos: { ...p.pos, x: p.pos.x + ownerOffset.x, z: p.pos.z + ownerOffset.z }
+      });
+    }
     if (typeof cb === 'function') {
       cb({
         ok: true,
         ownerId: targetOwnerId,
-        ownerName: owner ? owner.name : 'Friend',
+        ownerName: owner ? owner.name : ((savedOwnerPark && savedOwnerPark.playerName) || 'Friend'),
         canEdit,
-        parkData: owner ? owner.parkData : savedOwnerPark
+        parkData: targetParkData
       });
     }
   });
@@ -790,7 +864,8 @@ io.on('connection', (socket) => {
 
   // Competitive advertising bidding relay between players in the same room
   socket.on('ad:bid', ({ slotId, bidAmount, companyName, holderName, holderId, tagline, color, days } = {}, cb) => {
-    const code = socketToRoom.get(socket.id);
+    const bidder = players.get(currentPlayerId);
+    const code = bidder && bidder.roomCode;
     if (!code) return cb && cb({ ok: false, error: 'Not in a room.' });
     const room = rooms.get(code);
     if (!room) return cb && cb({ ok: false, error: 'Room not found.' });
