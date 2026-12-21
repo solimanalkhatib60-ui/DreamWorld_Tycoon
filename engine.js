@@ -374,6 +374,10 @@
   const sharedWorldGroup = new THREE.Group();
   scene.add(sharedWorldGroup);
   let sharedWorldSignature = '';
+  const sharedWorldAnimatedRides = []; // { mesh, worldX, worldZ, isOpen, broken }
+  const sharedWorldVisitorGroup = new THREE.Group();
+  sharedWorldGroup.add(sharedWorldVisitorGroup);
+  const sharedWorldVisitorPools = new Map(); // ownerId -> [{ mesh, tx, tz, rotY, color }]
   function getLocalPlotOffset() {
     const me = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === state.playerId) : null;
     return { x: me ? Number(me.plotX) || 0 : 0, z: me ? Number(me.plotZ) || 0 : 0 };
@@ -386,6 +390,8 @@
   }
   function rebuildSharedWorld() {
     while (sharedWorldGroup.children.length) sharedWorldGroup.remove(sharedWorldGroup.children[0]);
+    sharedWorldAnimatedRides.length = 0;
+    sharedWorldGroup.add(sharedWorldVisitorGroup);
     const localOffset = getLocalPlotOffset();
     const members = roomInfo && Array.isArray(roomInfo.members) ? roomInfo.members : [];
     const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 });
@@ -420,8 +426,32 @@
           model.rotation.y = Number(item.rotY) || 0;
           if (item.level > 1) model.scale.setScalar(1 + (item.level - 1) * 0.08);
           plot.add(model);
+          if (def.type === 'ride') {
+            sharedWorldAnimatedRides.push({
+              mesh: model,
+              worldX: dx + (Number(item.x) || 0),
+              worldZ: dz + (Number(item.z) || 0),
+              isOpen: Boolean(data.isOpen) && item.isOpen !== false,
+              broken: Boolean(item.broken)
+            });
+          }
         } catch (_e) {}
       });
+      // Render neighbor park employees so staff are visible across the shared world
+      (Array.isArray(data.employees) ? data.employees.slice(0, 12) : []).forEach((emp, idx) => {
+        try {
+          const eColor = emp.type === 'security' ? '#1e3a8a' : (emp.type === 'mechanic' ? '#f59e0b' : (emp.type === 'cleaner' ? '#10b981' : '#8b5cf6'));
+          const sm = Mod.createHuman({ shirtColor: eColor });
+          const sx = Number.isFinite(Number(emp.x)) ? Number(emp.x) : ((idx % 4) - 1.5) * 4;
+          const sz = Number.isFinite(Number(emp.z)) ? Number(emp.z) : Math.max(4, half - 8);
+          sm.position.set(sx, 0, sz);
+          plot.add(sm);
+        } catch (_e) {}
+      });
+      // Sync initial visitor snapshot for this neighbor plot
+      if (Array.isArray(member.visitors) && member.visitors.length > 0) {
+        updateSharedWorldVisitors(member.playerId, member.plotX, member.plotZ, member.visitors);
+      }
       if (data.adSlotContracts && typeof data.adSlotContracts === 'object') {
         const slotGoals = {
           fence_west:    { x: -Math.max(11, Math.round(half * 0.44)), z: half + 1.0, ry: 0, isBanner: true },
@@ -506,6 +536,38 @@
       const m = members.find(x => x.playerId === pid);
       if (m && !entry.worldPosition) entry.offset = { x: (Number(m.plotX) || 0) - localOffset.x, z: (Number(m.plotZ) || 0) - localOffset.z };
     });
+  }
+
+  function updateSharedWorldVisitors(ownerId, plotX, plotZ, list) {
+    if (!ownerId || ownerId === state.playerId || !Array.isArray(list)) return;
+    const localOffset = getLocalPlotOffset();
+    const dx = (Number(plotX) || 0) - localOffset.x;
+    const dz = (Number(plotZ) || 0) - localOffset.z;
+    let pool = sharedWorldVisitorPools.get(ownerId);
+    if (!pool) { pool = []; sharedWorldVisitorPools.set(ownerId, pool); }
+    const count = Math.min(20, list.length);
+    for (let i = 0; i < count; i++) {
+      const [vx, vz, vry, vcol] = list[i];
+      const wx = dx + (Number(vx) || 0);
+      const wz = dz + (Number(vz) || 0);
+      let entry = pool[i];
+      if (!entry) {
+        const mesh = Mod.createHuman({ shirtColor: vcol || '#38bdf8' });
+        mesh.position.set(wx, 0, wz);
+        mesh.rotation.y = Number(vry) || 0;
+        sharedWorldVisitorGroup.add(mesh);
+        entry = { mesh, tx: wx, tz: wz, rotY: Number(vry) || 0 };
+        pool.push(entry);
+      } else {
+        entry.mesh.visible = true;
+        entry.tx = wx;
+        entry.tz = wz;
+        entry.rotY = Number(vry) || 0;
+      }
+    }
+    for (let i = count; i < pool.length; i++) {
+      pool[i].mesh.visible = false;
+    }
   }
 
   const cityHouses = [];
@@ -1895,7 +1957,7 @@
 
     const fee = state.entranceFee;
     const happyStart = fee <= 20 ? 80 : fee <= 35 ? 62 : 40;
-    if (!home) {
+    if (!home && !state.visitingOwnerId) {
       state.money += fee;
       state.dailyIncome.tickets += fee;
     }
@@ -2393,13 +2455,15 @@
           const beautyBonus = Math.min(14, state.items.filter(x => Cat.getItem(x.id)?.type === 'decoration').length * 1.5);
           const cleanPenalty = state.cleanliness < 70 ? -10 : 0;
 
-          state.money += actualPrice;
-          it.revenue = (it.revenue || 0) + actualPrice;
+          if (!state.visitingOwnerId) {
+            state.money += actualPrice;
+            it.revenue = (it.revenue || 0) + actualPrice;
+          }
           it.totalGuests = (it.totalGuests || 0) + 1;
           v.visitedUids.add(it.uid);
 
           if (def.type === 'ride') {
-            state.dailyIncome.rides += actualPrice;
+            if (!state.visitingOwnerId) state.dailyIncome.rides += actualPrice;
             it.wear = (it.wear || 0) + 4;
             if (it.wear > 100 && Math.random() < 0.22) {
               setItemStatus(it, 'maintenance');
@@ -2734,8 +2798,10 @@
                 if (guard) {
                   if (Math.random() < 0.55) {
                     const fine = 15;
-                    state.money += (fee + fine);
-                    state.dailyIncome.tickets += (fee + fine);
+                    if (!state.visitingOwnerId) {
+                      state.money += (fee + fine);
+                      state.dailyIncome.tickets += (fee + fine);
+                    }
                     v.hasPaidGate = true;
                     v.isThief = false;
                     v.unpaidIntruder = false;
@@ -2765,10 +2831,12 @@
                   showToast('⚠️ A visitor snuck in without paying! Hire a Security Guard.');
                 }
               } else {
-                state.money += fee;
-                state.dailyIncome.tickets += fee;
+                if (!state.visitingOwnerId) {
+                  state.money += fee;
+                  state.dailyIncome.tickets += fee;
+                  if (typeof recordAdVisitorArrival === 'function') recordAdVisitorArrival(fee);
+                }
                 v.hasPaidGate = true;
-                if (typeof recordAdVisitorArrival === 'function') recordAdVisitorArrival(fee);
               }
               v.state = 'wandering';
               chooseNextVisitorGoal(v);
@@ -3440,8 +3508,8 @@
 
     if (typeof updateWeatherAndFireworks === 'function') updateWeatherAndFireworks(dt);
 
-    // Pause economic billing & upkeep completely when park simulation is paused
-    if (isPaused) return;
+    // Pause economic billing & upkeep when simulation is paused OR when visiting a friend's park
+    if (isPaused || state.visitingOwnerId) return;
     dayTick += dt;
     if (dayTick >= BILLING_INTERVAL_SEC) {
       dayTick = 0;
@@ -3617,7 +3685,24 @@
         removeRemoteAvatar(playerId);
         renderRoomUI();
       });
+      socket.on('leaderboard:updated', lb => {
+        if (lb && Array.isArray(lb.entries) && lb.rankings) {
+          handleLeaderboardUpdate(lb);
+        }
+      });
       socket.on('player:moved', data => updateRemoteAvatar(data));
+      socket.on('visitors:updated', data => {
+        if (data && data.ownerId && Array.isArray(data.visitors)) {
+          updateSharedWorldVisitors(data.ownerId, data.plotX, data.plotZ, data.visitors);
+          if (roomInfo && Array.isArray(roomInfo.members)) {
+            const m = roomInfo.members.find(x => x.playerId === data.ownerId);
+            if (m) {
+              m.visitors = data.visitors;
+              if (m.parkData && Number.isFinite(Number(data.totalCount))) m.parkData.visitorCount = Number(data.totalCount);
+            }
+          }
+        }
+      });
       socket.on('player:parkChanged', data => updateRemoteAvatar(data));
       socket.on('park:updated', ({ ownerId, parkData }) => {
         const currentOwner = state.visitingOwnerId || state.playerId;
@@ -3743,9 +3828,21 @@
       const car = createDriveCar(data.carColor || '#d97706');
       car.visible = false;
       remoteGroup.add(car);
-      const tag = Mod.createNameTag(data.name || 'Friend', 'rgba(124,58,237,0.86)');
-      tag.position.set(0, 2.25, 0);
+      const tag = Mod.createNameTag('★ ' + (data.name || 'Friend'), 'rgba(192,38,211,0.92)');
+      tag.position.set(0, 2.55, 0);
       mesh.add(tag);
+      // Tall translucent sky beacon & glowing floor ring so friend is visible across the entire map!
+      const beaconGeo = new THREE.CylinderGeometry(0.14, 0.36, 18, 8, 1, true);
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false });
+      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+      beacon.position.set(0, 9.2, 0);
+      mesh.add(beacon);
+      const ringGeo = new THREE.RingGeometry(0.75, 1.15, 24);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+      const floorRing = new THREE.Mesh(ringGeo, ringMat);
+      floorRing.rotation.x = -Math.PI / 2;
+      floorRing.position.y = 0.08;
+      mesh.add(floorRing);
       remoteGroup.add(mesh);
       entry = {
         mesh,
@@ -3812,6 +3909,8 @@
       expansionLevel: state.expansionLevel,
       parkHalf: state.parkHalf,
       visitorCount: getPhysicalVisitorCount(),
+      totalVisitors: Math.max(0, state.items.reduce((s, i) => s + (Number(i.totalGuests) || 0), 0)),
+      dailyIncomeTotal: Math.max(0, Math.round((Number(state.dailyIncome?.tickets) || 0) + (Number(state.dailyIncome?.rides) || 0) + (Number(state.dailyIncome?.shops) || 0))),
       maxCapacity: getSafeParkCapacity(),
       isParkFull: state.isParkFull,
       items: state.items,
@@ -3896,6 +3995,31 @@
       }
       list.appendChild(row);
     });
+    // Live Competition Leaderboard
+    const lb = document.getElementById('mp-leaderboard');
+    if (lb) {
+      const scored = roomInfo.members.map(m => {
+        const d = (m.playerId === state.playerId && !state.visitingOwnerId) ? getParkSnapshot() : (m.parkData || {});
+        const vis = Number(d.visitorCount) || 0;
+        const money = Math.round(Number(d.money) || 0);
+        const itemsArr = Array.isArray(d.items) ? d.items : [];
+        const ridesCount = itemsArr.filter(i => { const def = Cat.getItem(i.id); return def && def.type === 'ride'; }).length;
+        const rideGuests = itemsArr.reduce((s, i) => s + (Number(i.totalGuests) || 0), 0);
+        const ratingScore = Number(d.ratingScore) || 0;
+        const rating = Number(d.rating) || 0;
+        const adContracts = (d.adSlotContracts && typeof d.adSlotContracts === 'object') ? Object.values(d.adSlotContracts) : [];
+        const adRev = adContracts.reduce((s, c) => s + ((c && c.role === 'sponsor' && (c.status === 'active' || c.status === 'paid')) ? (Number(c.finalPrice) || 0) : 0), 0);
+        const score = vis * 40 + rideGuests * 10 + ratingScore * 8 + ridesCount * 60 + Math.round(adRev * 0.25) + Math.round(money * 0.02);
+        return { name: m.name, parkName: d.parkName || m.parkName || 'Park', isMe: m.playerId === state.playerId, vis, money, ridesCount, rideGuests, rating, adRev, score };
+      }).sort((a, b) => b.score - a.score);
+      lb.innerHTML = scored.map((s, idx) => {
+        const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `#${idx + 1}`));
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;margin-bottom:4px;border-radius:8px;background:${s.isMe ? 'rgba(34,197,94,0.16)' : 'rgba(30,41,59,0.7)'};border:1px solid ${s.isMe ? 'rgba(34,197,94,0.5)' : 'rgba(148,163,184,0.2)'};">
+          <div><strong>${medal} ${escapeHtml(s.name)}</strong> <span style="color:#94a3b8;">(${escapeHtml(s.parkName)})</span><div style="font-size:11px;color:#cbd5e1;">👥 ${s.vis} · 🎢 ${s.ridesCount} (${s.rideGuests} riders) · ⭐ ${s.rating.toFixed(1)} · 📢 ${s.adRev.toLocaleString()}</div></div>
+          <div style="text-align:right;font-weight:800;color:#fde047;">${s.money.toLocaleString()}</div>
+        </div>`;
+      }).join('');
+    }
   }
 
   let homeBackup = null;
@@ -3952,11 +4076,21 @@
     if (typeof updateCityBillboards === 'function') updateCityBillboards();
     if (typeof updateWorldSigns === 'function') updateWorldSigns();
 
-    // Populate friend's live visitors if their park is open and has attractions/items
-    if (state.isOpen && state.items.length > 0 && typeof spawnVisitor === 'function') {
-      const targetVis = Math.max(0, Math.min(18, Number(parkData.visitorCount) || 6));
-      for (let i = 0; i < targetVis; i++) {
-        try { spawnVisitor(); } catch (_e) {}
+    // Unpause live simulation so friend's visitors, queues, rides, shops & staff all operate normally!
+    simPaused = false;
+    state.simPaused = false;
+    visitorCyclePhase = (state.isOpen && state.items.length > 0) ? 'active_visit' : 'paused_empty';
+    // Populate friend's live visitors inside their park if they have rides/shops/buildings
+    if (state.items.length > 0 && typeof spawnVisitor === 'function') {
+      const hasAttractions = state.items.some(i => {
+        const d = Cat.getItem(i.id);
+        return d && (d.type === 'ride' || d.type === 'shop' || d.type === 'restaurant' || d.type === 'cafe');
+      });
+      if (state.isOpen || hasAttractions) {
+        const targetVis = Math.max(8, Math.min(20, Number(parkData.visitorCount) || 10));
+        for (let i = 0; i < targetVis; i++) {
+          try { spawnVisitor(); } catch (_e) {}
+        }
       }
     }
 
@@ -3972,6 +4106,9 @@
     if (roomInfo) syncRemoteAvatarsFromRoom(roomInfo);
     sendMoveNow();
 
+    // Face straight into the friend's park so it fills the screen immediately
+    playerState.rotY = Math.PI;
+    camState.yaw = 0;
     const bannerText = `Visiting ${ownerName || 'Friend'}'s Park — ${state.parkName} (${state.items.length} items) ${state.canEditCurrentPark ? '[Can Build]' : '[View Only]'}`;
     const vt = document.getElementById('visiting-text');
     if (vt) vt.textContent = bannerText;
@@ -4042,6 +4179,251 @@
     if (typeof updateHUD === 'function') updateHUD();
     if (typeof renderRoomUI === 'function') renderRoomUI();
     showToast('Returned to your park!');
+  }
+
+  function teleportToFriend(targetPlayerId) {
+    let target = null;
+    if (targetPlayerId && remoteAvatars.has(targetPlayerId)) {
+      target = remoteAvatars.get(targetPlayerId);
+    } else if (state.visitingOwnerId && remoteAvatars.has(state.visitingOwnerId)) {
+      target = remoteAvatars.get(state.visitingOwnerId);
+    } else {
+      remoteAvatars.forEach(entry => {
+        if (!target && entry.mesh && entry.mesh.visible) target = entry;
+      });
+    }
+    if (!target) {
+      showToast('Friend is not inside this park yet — tap VISIT PARK first.');
+      return false;
+    }
+    const tx = (target.offset ? target.offset.x : 0) + (Number(target.pos && target.pos.x) || 0);
+    const tz = (target.offset ? target.offset.z : 0) + (Number(target.pos && target.pos.z) || 0);
+    const half = Math.max(20, Number(state.parkHalf) || PARK_HALF || 20);
+    playerState.x = Math.max(-half + 2, Math.min(half - 2, tx + 2.5));
+    playerState.z = Math.max(-half + 2, Math.min(half - 2, tz + 2.5));
+    playerState.y = 0;
+    playerState.vy = 0;
+    playerState.grounded = true;
+    playerMesh.position.set(playerState.x, 0, playerState.z);
+    sendMoveNow();
+    showToast(`Teleported next to ${target.name || 'your friend'}!`);
+    return true;
+  }
+
+  let mpMiniAccum = 0;
+  function updateFriendMinimap(dt) {
+    const box = document.getElementById('mp-minimap');
+    const cv = document.getElementById('mp-minimap-cv');
+    const lbl = document.getElementById('mp-minimap-lbl');
+    if (!box || !cv || !lbl) return;
+    const show = Boolean(roomInfo || state.visitingOwnerId || remoteAvatars.size > 0);
+    if (!show) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    mpMiniAccum += dt;
+    if (mpMiniAccum < 0.1) return;
+    mpMiniAccum = 0;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const W = cv.width, H = cv.height, pad = 10;
+    const half = Math.max(20, Number(state.parkHalf) || PARK_HALF || 20);
+    const toMap = (x, z) => ({
+      mx: pad + ((x + half) / (half * 2)) * (W - pad * 2),
+      my: pad + ((z + half) / (half * 2)) * (H - pad * 2)
+    });
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, W, H);
+    // Park boundary
+    ctx.fillStyle = 'rgba(34,197,94,0.16)';
+    ctx.fillRect(pad, pad, W - pad * 2, H - pad * 2);
+    ctx.strokeStyle = 'rgba(226,232,240,0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+    // Buildings dots
+    ctx.fillStyle = 'rgba(148,163,184,0.45)';
+    (Array.isArray(state.items) ? state.items : []).forEach(it => {
+      const p = toMap(Number(it.x) || 0, Number(it.z) || 0);
+      ctx.fillRect(p.mx - 1.5, p.my - 1.5, 3, 3);
+    });
+    // Entrance gate tick (south)
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(W / 2 - 5, H - pad - 2, 10, 4);
+    // Friend(s)
+    let nearestName = null, nearestDist = Infinity;
+    remoteAvatars.forEach(entry => {
+      const fx = (entry.offset ? entry.offset.x : 0) + (Number(entry.pos && entry.pos.x) || 0);
+      const fz = (entry.offset ? entry.offset.z : 0) + (Number(entry.pos && entry.pos.z) || 0);
+      const dist = Math.round(Math.hypot(fx - playerState.x, fz - playerState.z));
+      if (dist < nearestDist) { nearestDist = dist; nearestName = entry.name || 'Friend'; }
+      const p = toMap(fx, fz);
+      const cx = Math.max(pad, Math.min(W - pad, p.mx));
+      const cy = Math.max(pad, Math.min(H - pad, p.my));
+      // Pulsing halo
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(232,121,249,0.35)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    });
+    // Player dot (green)
+    const me = toMap(playerState.x, playerState.z);
+    ctx.beginPath();
+    ctx.arc(Math.max(pad, Math.min(W - pad, me.mx)), Math.max(pad, Math.min(H - pad, me.my)), 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#22c55e';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    lbl.textContent = nearestName ? `★ ${nearestName} (${nearestDist}m)` : (state.visitingOwnerId ? 'Friend Park' : 'Friend Radar');
+  }
+
+  const LB_CATS = [
+    { key: 'visitors',      label: '👥 Visitors',      fmt: v => `${v}`,                  unit: 'visitors' },
+    { key: 'totalVisitors', label: '🎟️ Total Guests',  fmt: v => v.toLocaleString(),        unit: 'guests' },
+    { key: 'dailyIncome',   label: '📈 Daily Income',  fmt: v => `${v.toLocaleString()}`, unit: '' },
+    { key: 'money',         label: '💰 Richest',       fmt: v => `${v.toLocaleString()}`, unit: '' },
+    { key: 'popularity',    label: '🔥 Popularity',    fmt: v => v.toLocaleString(),        unit: 'pts' },
+    { key: 'rides',         label: '🎢 Rides',         fmt: v => `${v}`,                  unit: 'rides' },
+    { key: 'rating',        label: '⭐ Rating',        fmt: v => Number(v).toFixed(1),      unit: '★' },
+    { key: 'adRevenue',     label: '📢 Ads Business',  fmt: v => `${v.toLocaleString()}`, unit: '' }
+  ];
+  let liveLeaderboardData = null;
+  let lbActiveCat = 'visitors';
+  let lbPrevMyRanks = {};
+  let lbComparePlayerId = null;
+
+  function handleLeaderboardUpdate(lb) {
+    if (lb && lb.rankings) {
+      LB_CATS.forEach(c => {
+        const list = lb.rankings[c.key] || [];
+        const mine = list.find(r => r.playerId === state.playerId);
+        if (!mine) return;
+        const prev = lbPrevMyRanks[c.key];
+        if (Number.isInteger(prev) && mine.rank > prev) {
+          const passer = list.find(r => r.rank === prev);
+          const pEntry = passer && lb.entries.find(e => e.playerId === passer.playerId);
+          if (pEntry) {
+            showToast(`🏁 ${pEntry.name} overtook you in ${c.label} (#${prev})!`);
+          }
+        }
+        lbPrevMyRanks[c.key] = mine.rank;
+      });
+    }
+    liveLeaderboardData = lb;
+    const modal = document.getElementById('modal-leaderboard');
+    if (modal && modal.classList.contains('show')) renderFullLeaderboard();
+  }
+
+  function renderFullLeaderboard() {
+    const tabsEl = document.getElementById('lb-category-tabs');
+    const myBar = document.getElementById('lb-my-rank-bar');
+    const listEl = document.getElementById('lb-list');
+    const cmpEl = document.getElementById('lb-compare-box');
+    if (!tabsEl || !myBar || !listEl || !cmpEl) return;
+
+    tabsEl.innerHTML = '';
+    LB_CATS.forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'mini-btn' + (lbActiveCat === c.key ? ' blue' : '');
+      b.style.padding = '8px 12px';
+      b.style.fontSize = '12px';
+      b.textContent = c.label;
+      b.onclick = () => { lbActiveCat = c.key; renderFullLeaderboard(); };
+      tabsEl.appendChild(b);
+    });
+
+    if (!liveLeaderboardData || !Array.isArray(liveLeaderboardData.entries) || liveLeaderboardData.entries.length === 0) {
+      myBar.innerHTML = 'Join or create a Multiplayer room to compete on the live server leaderboard.';
+      listEl.innerHTML = '';
+      cmpEl.style.display = 'none';
+      return;
+    }
+
+    const cat = LB_CATS.find(c => c.key === lbActiveCat) || LB_CATS[0];
+    const ranking = (liveLeaderboardData.rankings && liveLeaderboardData.rankings[cat.key]) || [];
+    const entryMap = new Map(liveLeaderboardData.entries.map(e => [e.playerId, e]));
+    const myRankObj = ranking.find(r => r.playerId === state.playerId);
+    const myEntry = entryMap.get(state.playerId);
+
+    if (myRankObj) {
+      let gapText = 'You are #1 in this category! 👑';
+      if (myRankObj.rank > 1) {
+        const above = ranking.find(r => r.rank === myRankObj.rank - 1);
+        const aboveEntry = above && entryMap.get(above.playerId);
+        const diff = Math.max(0, Math.round((Number(above?.value || 0) - Number(myRankObj.value || 0)) * 10) / 10);
+        gapText = `${cat.fmt(diff)}${cat.unit ? ' ' + cat.unit : ''} behind #${myRankObj.rank - 1} (${escapeHtml(aboveEntry ? aboveEntry.name : 'Leader')})`;
+      }
+      myBar.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div><strong>Your Rank: #${myRankObj.rank}</strong> of ${ranking.length} · ${cat.label}: <strong>${cat.fmt(myRankObj.value)}</strong></div>
+        <div style="font-size:12px;color:#86efac;">${gapText}</div>
+      </div>`;
+    } else {
+      myBar.textContent = 'Syncing your park stats with the server...';
+    }
+
+    listEl.innerHTML = '';
+    ranking.forEach(r => {
+      const e = entryMap.get(r.playerId);
+      if (!e) return;
+      const isMe = e.playerId === state.playerId;
+      const medal = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : (r.rank === 3 ? '🥉' : `#${r.rank}`));
+      const bg = r.rank === 1 ? 'rgba(234,179,8,0.18)' : (r.rank === 2 ? 'rgba(148,163,184,0.18)' : (r.rank === 3 ? 'rgba(180,83,9,0.2)' : (isMe ? 'rgba(34,197,94,0.14)' : 'rgba(15,23,42,0.72)')));
+      const border = r.rank === 1 ? '#facc15' : (r.rank === 2 ? '#cbd5e1' : (r.rank === 3 ? '#d97706' : (isMe ? '#22c55e' : 'rgba(148,163,184,0.25)')));
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:${bg};border:1.5px solid ${border};cursor:pointer;`;
+      const initial = String(e.name || 'P').charAt(0).toUpperCase();
+      row.innerHTML = `<div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <div style="font-size:18px;font-weight:900;min-width:34px;text-align:center;">${medal}</div>
+        <div style="width:36px;height:36px;border-radius:50%;background:${escapeHtml(e.shirtColor || '#2563eb')};display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;flex-shrink:0;border:2px solid rgba(255,255,255,0.5);">${escapeHtml(initial)}</div>
+        <div style="min-width:0;">
+          <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(e.name)} ${isMe ? '(You)' : ''} ${e.online ? '🟢' : '⚫'}</div>
+          <div style="font-size:11px;color:#cbd5e1;">${escapeHtml(e.parkName)} · 👥${e.visitors} · 🎟️${e.totalVisitors} · 🎢${e.rides} · ⭐${Number(e.rating).toFixed(1)} · Value ${Number(e.parkValue).toLocaleString()}</div>
+        </div>
+      </div>
+      <div style="font-size:16px;font-weight:900;color:#fde047;flex-shrink:0;">${cat.fmt(r.value)}</div>`;
+      row.onclick = () => {
+        lbComparePlayerId = e.playerId;
+        renderFullLeaderboard();
+      };
+      listEl.appendChild(row);
+    });
+
+    const cmpEntry = lbComparePlayerId && entryMap.get(lbComparePlayerId);
+    if (cmpEntry && cmpEntry.playerId !== state.playerId) {
+      cmpEl.style.display = 'block';
+      const my = myEntry || { visitors: 0, totalVisitors: 0, dailyIncome: 0, money: 0, rides: 0, rating: 0, adRevenue: 0, parkValue: 0 };
+      cmpEl.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <strong>Compare: You vs ${escapeHtml(cmpEntry.name)} (${escapeHtml(cmpEntry.parkName)})</strong>
+        <button class="mini-btn blue" id="btn-lb-visit-cmp">VISIT PARK</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;">
+        <div>👥 Now<br><strong>${my.visitors}</strong> vs <strong>${cmpEntry.visitors}</strong></div>
+        <div>🎟️ Total<br><strong>${my.totalVisitors}</strong> vs <strong>${cmpEntry.totalVisitors}</strong></div>
+        <div>💰 Money<br><strong>${Number(my.money).toLocaleString()}</strong> vs <strong>${Number(cmpEntry.money).toLocaleString()}</strong></div>
+        <div>🎢 Rides<br><strong>${my.rides}</strong> vs <strong>${cmpEntry.rides}</strong></div>
+        <div>📈 Daily<br><strong>${Number(my.dailyIncome).toLocaleString()}</strong> vs <strong>${Number(cmpEntry.dailyIncome).toLocaleString()}</strong></div>
+        <div>⭐ Rating<br><strong>${Number(my.rating).toFixed(1)}</strong> vs <strong>${Number(cmpEntry.rating).toFixed(1)}</strong></div>
+        <div>📢 Ads<br><strong>${Number(my.adRevenue).toLocaleString()}</strong> vs <strong>${Number(cmpEntry.adRevenue).toLocaleString()}</strong></div>
+        <div>🏦 Value<br><strong>${Number(my.parkValue).toLocaleString()}</strong> vs <strong>${Number(cmpEntry.parkValue).toLocaleString()}</strong></div>
+      </div>`;
+      const vb = document.getElementById('btn-lb-visit-cmp');
+      if (vb) vb.onclick = () => {
+        if (!socket || !socket.connected) return showToast('Connect to multiplayer server first.');
+        socket.emit('park:visit', { ownerId: cmpEntry.playerId }, vr => {
+          if (!vr || !vr.ok) return showToast(vr?.error || 'Could not load friend park.');
+          document.getElementById('modal-leaderboard').classList.remove('show');
+          enterVisitedPark(vr.ownerId, vr.ownerName, vr.canEdit, vr.parkData);
+        });
+      };
+    } else {
+      cmpEl.style.display = 'none';
+    }
   }
 
   // ---------- SAVE / LOAD SYSTEM ----------
@@ -4358,6 +4740,21 @@
 
   document.getElementById('btn-manage').onclick = openManageModal;
   document.getElementById('btn-staff').onclick = openStaffModal;
+  const _lbBtn = document.getElementById('btn-leaderboard');
+  if (_lbBtn) _lbBtn.onclick = () => {
+    document.getElementById('modal-leaderboard').classList.add('show');
+    if (socket && socket.connected && roomInfo) {
+      socket.emit('leaderboard:get', res => {
+        if (res && res.ok && res.leaderboard) {
+          handleLeaderboardUpdate(res.leaderboard);
+        } else {
+          renderFullLeaderboard();
+        }
+      });
+    } else {
+      renderFullLeaderboard();
+    }
+  };
   document.getElementById('btn-multi').onclick = () => {
     document.getElementById('mp-player-name').value = state.playerName;
     document.getElementById('modal-multi').classList.add('show');
@@ -4386,6 +4783,7 @@
     showToast(`Park renamed to ${state.parkName}!`);
   };
   document.getElementById('btn-return-home').onclick = returnHomePark;
+
 
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.onclick = () => document.getElementById(btn.getAttribute('data-close')).classList.remove('show');
@@ -4796,6 +5194,44 @@
       }
     });
 
+    if (typeof updateFriendMinimap === 'function') updateFriendMinimap(dt);
+
+    // Animate neighbor rides & interpolate shared world visitors (distance-culled for Tab A8!)
+    if (sharedWorldGroup.visible && sharedWorldAnimatedRides.length > 0) {
+      for (let i = 0; i < sharedWorldAnimatedRides.length; i++) {
+        const r = sharedWorldAnimatedRides[i];
+        const rdx = r.worldX - camera.position.x;
+        const rdz = r.worldZ - camera.position.z;
+        if (rdx * rdx + rdz * rdz < 67600) {
+          Mod.animateBuilding(r.mesh, dt, false, r.broken, false, r.isOpen);
+        }
+      }
+    }
+    sharedWorldVisitorPools.forEach(pool => {
+      for (let i = 0; i < pool.length; i++) {
+        const v = pool[i];
+        if (!v.mesh.visible) continue;
+        const ddx = v.tx - v.mesh.position.x;
+        const ddz = v.tz - v.mesh.position.z;
+        v.mesh.position.x += ddx * Math.min(1, dt * 4);
+        v.mesh.position.z += ddz * Math.min(1, dt * 4);
+        v.mesh.rotation.y = v.rotY;
+        const spd = Math.min(4, Math.hypot(ddx, ddz) * 3);
+        Mod.animateHuman(v.mesh, spd, dt, false);
+      }
+    });
+    // Throttled compact visitor sync to room (~every 1.5s, only from own park)
+    window._visSyncAccum = (window._visSyncAccum || 0) + dt;
+    if (window._visSyncAccum >= 1.5 && socket && socket.connected && roomInfo && !state.visitingOwnerId) {
+      window._visSyncAccum = 0;
+      const pack = [];
+      for (let i = 0; i < Math.min(20, visitors.length); i++) {
+        const v = visitors[i];
+        pack.push([Math.round(v.x * 10) / 10, Math.round(v.z * 10) / 10, Math.round((v.mesh ? v.mesh.rotation.y : 0) * 100) / 100, v.shirtColor || '#38bdf8', v.state || 'walk']);
+      }
+      socket.emit('visitors:sync', { totalCount: visitors.length, visitors: pack });
+    }
+
     // Send live position updates (~12 Hz)
     moveSyncAccum += dt;
     if (moveSyncAccum >= 0.08 && socket && socket.connected && roomInfo) {
@@ -4856,14 +5292,15 @@
       }
     }
 
-    // 4. Camera (always responsive), Simulation (real pause when simPaused)
+    // 4. Camera (always responsive), Simulation (runs LIVE in both your park AND visited friend parks!)
     updateCamera(dt);
-    if (!state.visitingOwnerId && !simPaused) {
+    const runLiveSim = state.visitingOwnerId ? (visitors.length > 0 || state.employees.length > 0 || state.items.length > 0) : !simPaused;
+    if (runLiveSim) {
       simClock += dt;
       updateVisitors(dt);
       updateStaff(dt);
     }
-    updateDayAndEconomy(dt, simPaused);
+    updateDayAndEconomy(dt, state.visitingOwnerId ? false : simPaused);
 
     hudTimer += dt;
     if (hudTimer >= 0.4) {
