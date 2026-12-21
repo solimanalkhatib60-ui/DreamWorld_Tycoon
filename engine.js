@@ -19,6 +19,74 @@
   let PARK_HALF = 20; // Starts at 40m x 40m — expand up to 144m x 144m!
   const STORAGE_KEY = 'grand_vista_park_save_v1';
 
+  // ---------- HEIGHT RESTRICTION SYSTEM ----------
+  let lastHeightToastAt = 0;
+  function getDefaultMinHeightCm(def) {
+    if (!def || def.type !== 'ride') return 0;
+    if (def.cat === 'childrens_rides' || def.id === 'playground' || def.id === 'kiddie_train' || def.id === 'mini_ferris' || def.id === 'mini_drop') return 0;
+    if (def.cat === 'family_rides' || def.id === 'water_playground') return 95;
+    if (def.cat === 'ferris_wheels' || def.cat === 'water_rides') return 110;
+    if (def.cat === 'thrill_rides') return 125;
+    if (def.cat === 'roller_coasters') return 135;
+    return 100;
+  }
+
+  function getRideMinHeightCm(item, def) {
+    if (!def || def.type !== 'ride') return 0;
+    if (item && Number.isFinite(Number(item.minHeightCm))) {
+      return Math.max(0, Math.min(180, Math.round(Number(item.minHeightCm))));
+    }
+    return getDefaultMinHeightCm(def);
+  }
+
+  function createHeightCheckStanchion(minCm) {
+    const grp = new THREE.Group();
+    grp.userData.isHeightStanchion = true;
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.3 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.12, 10), baseMat);
+    base.position.y = 0.06;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.9, 8), poleMat);
+    post.position.y = 0.95;
+    const barY = Math.max(0.75, Math.min(1.75, (minCm / 100)));
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 }));
+    arm.position.set(0.32, barY, 0);
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 256;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fef9c3'; ctx.fillRect(0, 0, 128, 256);
+    ctx.strokeStyle = '#b45309'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 120, 248);
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('MIN HEIGHT', 64, 34);
+    ctx.fillStyle = '#dc2626'; ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(`${minCm} cm`, 64, 68);
+    ctx.fillStyle = '#334155'; ctx.font = 'bold 14px sans-serif';
+    [160, 140, 120, 100].forEach((mark, i) => {
+      const yy = 100 + i * 36;
+      ctx.fillRect(14, yy, 24, 3);
+      ctx.fillText(`${mark} cm`, 78, yy + 5);
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.96), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    sign.position.set(0, 1.38, 0.09);
+    grp.add(base, post, arm, sign);
+    return grp;
+  }
+
+  function updateRideHeightStanchion(item) {
+    const mesh = itemMeshes.get(item.uid);
+    const def = Cat.getItem(item.id);
+    if (!mesh || !def || def.type !== 'ride') return;
+    const old = mesh.children.find(c => c.userData && c.userData.isHeightStanchion);
+    if (old) mesh.remove(old);
+    const minCm = getRideMinHeightCm(item, def);
+    if (minCm > 0) {
+      const st = createHeightCheckStanchion(minCm);
+      st.position.set(-Math.max(1.8, (def.size[0] || 6) * 0.38), 0, Math.max(1.8, (def.size[1] || 6) * 0.52));
+      mesh.add(st);
+    }
+  }
+
   // Progressive build pricing: new rides, shops & decorations get more expensive as the park grows
   function getEffectiveItemPrice(itemDef) {
     if (!itemDef) return 0;
@@ -1270,6 +1338,7 @@
     if (lvlScale * custScale !== 1) mesh.scale.setScalar(lvlScale * custScale);
     buildGroup.add(mesh);
     itemMeshes.set(it.uid, mesh);
+    if (def.type === 'ride') updateRideHeightStanchion(it);
     if (it.customColor !== undefined && it.customColor !== null && typeof applyBuildingTint === 'function') {
       applyBuildingTint(it.uid, it.customColor);
     }
@@ -1322,6 +1391,28 @@
     document.getElementById('ins-title').textContent = `${def.name} ${it.level > 1 ? `(Lv.${it.level})` : ''}`;
     const stats = [];
     if (def.type === 'ride') {
+      if (state.canEditCurrentPark) {
+        const hMinus = document.createElement('button');
+        hMinus.className = 'act-btn';
+        hMinus.textContent = '📏 -5cm';
+        hMinus.onclick = () => {
+          it.minHeightCm = Math.max(0, getRideMinHeightCm(it, def) - 5);
+          updateRideHeightStanchion(it);
+          saveLocal();
+          openInspector(it.uid);
+        };
+        const hPlus = document.createElement('button');
+        hPlus.className = 'act-btn';
+        hPlus.textContent = '📏 +5cm';
+        hPlus.onclick = () => {
+          it.minHeightCm = Math.min(180, getRideMinHeightCm(it, def) + 5);
+          updateRideHeightStanchion(it);
+          saveLocal();
+          openInspector(it.uid);
+        };
+        actions.appendChild(hMinus);
+        actions.appendChild(hPlus);
+      }
       const badge = status === 'maintenance' ? '🔧 UNDER MAINTENANCE' : (status === 'open' ? '🟢 OPEN' : '🔴 CLOSED');
       stats.push(`Status: ${badge}`);
       stats.push(`Queue: ${qInfo ? qInfo.queue.length : 0}/${qInfo ? qInfo.maxQueue : 0}`);
@@ -1329,6 +1420,8 @@
       stats.push(`Ticket: ${it.priceOverride}`);
       stats.push(`Rating: ⭐ ${Number(it.rating || 4.0).toFixed(1)}`);
       stats.push(`Guests: ${it.totalGuests || 0}`);
+      const _minH = getRideMinHeightCm(it, def);
+      stats.push(`Min Height: ${_minH > 0 ? _minH + ' cm' : 'All Ages'}`);
     } else if (def.type === 'shop' || def.type === 'restaurant' || def.type === 'cafe') {
       const badge = status === 'maintenance' ? '🔧 UNDER MAINTENANCE' : (status === 'open' ? '🟢 OPEN' : '🔴 CLOSED');
       stats.push(`Status: ${badge}`);
@@ -1753,9 +1846,25 @@
       state.dailyIncome.tickets += fee;
     }
 
+    const _ageRoll = Math.random();
+    const ageGroup = _ageRoll < 0.30 ? 'child' : (_ageRoll < 0.56 ? 'teen' : 'adult');
+    const heightCm = ageGroup === 'child'
+      ? Math.round(92 + Math.random() * 26)
+      : (ageGroup === 'teen' ? Math.round(126 + Math.random() * 26) : Math.round(158 + Math.random() * 30));
+    if (ageGroup === 'child') {
+      const s = 0.78 + ((heightCm - 92) / 26) * 0.1;
+      mesh.scale.set(s, s, s);
+    }
+    const isThief = Math.random() < 0.12;
+
     const v = {
       id: nextVisitorId++,
       gender,
+      ageGroup,
+      heightCm,
+      isThief,
+      hasPaidGate: !isThief && !home,
+      unpaidIntruder: false,
       interest: VISITOR_INTERESTS[Math.floor(Math.random() * VISITOR_INTERESTS.length)],
       patience: 0.35 + Math.random() * 0.65,
       budgetTolerance: 0.82 + Math.random() * 0.5,
@@ -2560,9 +2669,47 @@
             const maxCapNow = getSafeParkCapacity();
             if (state.isOpen && getPhysicalVisitorCount() < maxCapNow) {
               const fee = state.entranceFee;
-              state.money += fee;
-              state.dailyIncome.tickets += fee;
-              if (typeof recordAdVisitorArrival === 'function') recordAdVisitorArrival(fee);
+              if (v.isThief && !v.hasPaidGate) {
+                const guard = state.employees.find(emp => emp.type === 'security' && Math.hypot((emp.x || 0) - v.x, (emp.z || 0) - v.z) < 20);
+                if (guard) {
+                  if (Math.random() < 0.55) {
+                    const fine = 15;
+                    state.money += (fee + fine);
+                    state.dailyIncome.tickets += (fee + fine);
+                    v.hasPaidGate = true;
+                    v.isThief = false;
+                    v.unpaidIntruder = false;
+                    showToast(`🛡️ Security caught a ticket jumper! Collected $${fee + fine} (Ticket + Fine).`);
+                  } else {
+                    const ent = state.items.find(i => i.id === 'park_entrance') || { x: 0, z: PARK_HALF - 1, rotY: 0 };
+                    const ep = toWorldOffset(ent, 1.4, 6.0);
+                    v.state = 'leaving';
+                    v.speed = Math.max(v.speed || 2.5, 4.1);
+                    v.targetItemUid = null;
+                    v.targetX = ep.x;
+                    v.targetZ = ep.z;
+                    const gObj = staffMeshes.get(guard.uid);
+                    if (gObj) {
+                      gObj.state = 'walking_to_task';
+                      gObj.taskType = 'security';
+                      gObj.taskTargetRef = v;
+                      gObj.tx = v.x; gObj.tz = v.z;
+                      gObj.workDuration = 2.0;
+                    }
+                    showToast('🚨 Security guard chased a thief away from the gate!');
+                    continue;
+                  }
+                } else {
+                  v.unpaidIntruder = true;
+                  state.safety = Math.max(40, (state.safety || 90) - 3);
+                  showToast('⚠️ A visitor snuck in without paying! Hire a Security Guard.');
+                }
+              } else {
+                state.money += fee;
+                state.dailyIncome.tickets += fee;
+                v.hasPaidGate = true;
+                if (typeof recordAdVisitorArrival === 'function') recordAdVisitorArrival(fee);
+              }
               v.state = 'wandering';
               chooseNextVisitorGoal(v);
               if (getPhysicalVisitorCount() >= maxCapNow) {
@@ -2658,6 +2805,24 @@
           }
           const q = getQueueInfo(it);
           if (q && q.pending) q.pending.delete(v.id);
+          const _defH = Cat.getItem(it.id);
+          const _minCm = getRideMinHeightCm(it, _defH);
+          if (_defH && _defH.type === 'ride' && _minCm > 0) {
+            if ((v.heightCm || 165) < _minCm) {
+              if (performance.now() - lastHeightToastAt > 3500) {
+                lastHeightToastAt = performance.now();
+                showToast(`📏 Sorry, You Are Too Short (${v.heightCm}cm < ${_minCm}cm) — redirecting to another ride!`);
+              }
+              v.targetItemUid = null;
+              v.visitedUids.add(it.uid);
+              v.state = 'wandering';
+              chooseNextVisitorGoal(v);
+              continue;
+            } else if (performance.now() - lastHeightToastAt > 6500) {
+              lastHeightToastAt = performance.now();
+              showToast(`✅ Height Approved – Enjoy Your Ride! (${v.heightCm}cm)`);
+            }
+          }
           if (q && q.queue.length < q.maxQueue) {
             v.state = 'queuing';
             v.queueIndex = q.queue.length;
@@ -3278,6 +3443,21 @@
           showToast(`💼 Sponsors paid +$${sponsorTotal.toLocaleString()} today!`);
         }
         if (expiredSlots.length) showToast(`📣 Ad contract ended: ${expiredSlots.join(', ')}`);
+        const playerHeld = Object.values(state.adSlotContracts).filter(c => c && c.status === 'active' && c.holderId !== 'ai_rival');
+        if (playerHeld.length > 0 && Math.random() < 0.35 && Array.isArray(state.aiCompetitors) && state.aiCompetitors.length > 0) {
+          const target = playerHeld[Math.floor(Math.random() * playerHeld.length)];
+          const rival = state.aiCompetitors[Math.floor(Math.random() * state.aiCompetitors.length)];
+          const rivalBid = Math.max(target.finalPrice + 250, Math.round(target.finalPrice * 1.15));
+          state.adSlotContracts[target.slotId] = {
+            ...target,
+            holderId: 'ai_rival',
+            holderName: rival.name,
+            finalPrice: rivalBid,
+            remainingDays: Math.max(target.remainingDays, 3),
+            status: 'active'
+          };
+          showToast(`🏆 ${rival.name} outbid you on ${target.slotName} for $${rivalBid.toLocaleString()}! Raise your bid to reclaim it.`);
+        }
         if (typeof updateCityBillboards === 'function') updateCityBillboards();
       }
       state.dailyExpenses = { upkeep, salaries, electricity, cleaning, loan: loanDue };
@@ -3329,6 +3509,17 @@
       });
       socket.on('disconnect', () => {
         statusEl.textContent = 'Disconnected — retrying...';
+      });
+      socket.on('ad:outbid', ({ slotId, contract, prevHolder }) => {
+        if (!slotId || !contract) return;
+        if (!state.adSlotContracts || typeof state.adSlotContracts !== 'object') state.adSlotContracts = {};
+        state.adSlotContracts[slotId] = contract;
+        if (typeof updateCityBillboards === 'function') updateCityBillboards();
+        if (prevHolder && prevHolder.holderId === state.playerId && contract.holderId !== state.playerId) {
+          showToast(`🏆 ${contract.holderName} outbid you on ${slotId} for $${contract.finalPrice.toLocaleString()}!`);
+        }
+        const m = document.getElementById('modal-ads');
+        if (m && m.classList.contains('show') && typeof renderAdsModal === 'function') renderAdsModal();
       });
       socket.on('room:updated', ({ room }) => {
         roomInfo = room;
@@ -6178,9 +6369,15 @@
           <div><div class="label">Selected Spot</div><strong>${slot.name}</strong></div>
           <div style="text-align:right;"><div class="label">Your Balance</div><strong style="color:#4ade80;">$${Math.round(state.money).toLocaleString()}</strong></div>
         </div>
-        ${existing ? `<div style="margin-top:8px;padding:7px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
-          <span>Live: <strong>${escapeHtml(existing.companyName)}</strong> (${existing.remainingDays}d left)</span>
-          <button class="mini-btn red" id="btn-ad-remove-slot" style="min-height:40px;">Remove Ad</button>
+        ${existing ? `<div style="margin-top:8px;padding:8px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>Live: <strong>${escapeHtml(existing.companyName)}</strong> • Holder: <strong>${escapeHtml(existing.holderName || state.parkName)}</strong> • Bid: <strong>$${(existing.finalPrice||0).toLocaleString()}</strong> (${existing.remainingDays}d left)</span>
+            <button class="mini-btn red" id="btn-ad-remove-slot" style="min-height:40px;">Remove Ad</button>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;">
+            <input type="number" class="input-field" id="inp-ad-outbid" value="${Math.max((existing.finalPrice||0)+200, Math.round((existing.finalPrice||0)*1.1))}" style="flex:1;min-width:110px;min-height:42px;font-size:14px;" />
+            <button type="button" class="mini-btn green" id="btn-ad-outbid" style="min-height:42px;font-size:13px;">🏆 Place Higher Bid</button>
+          </div>
         </div>` : ''}
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
@@ -6216,6 +6413,11 @@
         </div>
       </div>`;
 
+    const outbidBtn = body.querySelector('#btn-ad-outbid');
+    if (outbidBtn) outbidBtn.onclick = () => {
+      const inpOb = body.querySelector('#inp-ad-outbid');
+      if (placeCompetitiveAdBid(slot.id, inpOb ? Number(inpOb.value) : 0)) renderAdsModal();
+    };
     const rmBtn = body.querySelector('#btn-ad-remove-slot');
     if (rmBtn) rmBtn.onclick = () => { delete state.adSlotContracts[slot.id]; updateCityBillboards(); saveLocal(); renderAdsModal(); showToast('Ad removed from spot.'); };
     body.querySelectorAll('[data-pick-comp]').forEach(b => b.onclick = () => { startAdDraft(slot.id, b.getAttribute('data-pick-comp')); renderAdsModal(); });
@@ -6233,6 +6435,63 @@
     if (rej) rej.onclick = () => { startAdDraft(slot.id, d.companyId); renderAdsModal(); showToast('Offer rejected. No money deducted.'); };
     const pay = body.querySelector('#btn-ad-pay-now');
     if (pay) pay.onclick = () => { if (completeAcceptedAdDeal()) renderAdsModal(); };
+  }
+
+  function placeCompetitiveAdBid(slotId, bidAmount) {
+    const slot = AD_SLOTS.find(s => s.id === slotId) || AD_SLOTS[0];
+    if (!state.adSlotContracts || typeof state.adSlotContracts !== 'object') state.adSlotContracts = {};
+    const cur = state.adSlotContracts[slot.id];
+    const minReq = cur ? Math.max((cur.finalPrice || 0) + 200, Math.round((cur.finalPrice || 0) * 1.1)) : 200;
+    const bid = Math.round(Number(bidAmount) || 0);
+    if (bid < minReq) {
+      showToast(`Bid must be at least $${minReq.toLocaleString()} to outbid!`);
+      return false;
+    }
+    if (state.money < bid) {
+      showToast(`Need $${bid.toLocaleString()} in-game money to place this bid!`);
+      return false;
+    }
+    const prevName = cur ? (cur.holderName || 'Previous Holder') : '';
+    state.money -= bid;
+    if (!Array.isArray(state.adTransactions)) state.adTransactions = [];
+    state.adTransactions.push({ ts: Date.now(), day: state.day, type: 'expense', label: `Competitive Bid: ${slot.name}`, amount: bid });
+    const nextContract = {
+      slotId: slot.id,
+      slotName: slot.name,
+      companyId: cur ? cur.companyId : 'local_ads',
+      companyName: cur ? cur.companyName : (state.parkName || 'Grand Vista Park'),
+      role: cur ? cur.role : 'agency',
+      holderId: state.playerId,
+      holderName: state.parkName || 'Grand Vista Park',
+      tagline: cur ? cur.tagline : 'OFFICIAL SPONSOR',
+      color: cur ? cur.color : '#059669',
+      originalPrice: cur ? cur.originalPrice : bid,
+      finalPrice: bid,
+      dailyPayout: cur && cur.role === 'sponsor' ? Math.round((bid * 0.8) / Math.max(1, cur.durationDays || 5)) : 0,
+      durationDays: cur ? (cur.durationDays || 5) : 5,
+      remainingDays: cur ? Math.max(3, cur.durationDays || 5) : 5,
+      boost: cur ? (cur.boost || 0.2) : 0.2,
+      rep: cur ? (cur.rep || 12) : 12,
+      status: 'active'
+    };
+    state.adSlotContracts[slot.id] = nextContract;
+    if (socket && socket.connected && roomInfo) {
+      socket.emit('ad:bid', {
+        slotId: slot.id,
+        bidAmount: bid,
+        companyName: nextContract.companyName,
+        holderName: nextContract.holderName,
+        holderId: state.playerId,
+        tagline: nextContract.tagline,
+        color: nextContract.color,
+        days: nextContract.durationDays
+      });
+    }
+    updateCityBillboards();
+    saveLocal();
+    updateHUD();
+    showToast(prevName ? `🏆 You outbid ${prevName} on ${slot.name} ($${bid.toLocaleString()})!` : `✅ Won ${slot.name} for $${bid.toLocaleString()}!`);
+    return true;
   }
 
   function openAdsModal(slotId, tab) {
