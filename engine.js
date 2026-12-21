@@ -100,7 +100,9 @@
     loanBalance: 0,
     loanPayment: 0,
     marketingBonus: 0,
-    marketingCampaigns: []
+    marketingCampaigns: [],
+    adSlotContracts: {},
+    adTransactions: []
   };
 
   // ---------- THREE.JS SCENE SETUP ----------
@@ -1550,6 +1552,22 @@
       // Tap to select building
       const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
+      if (typeof cityBillboards !== 'undefined' && cityBillboards.length > 0) {
+        const bbGroups = cityBillboards.map(b => b.group);
+        const bbHits = raycaster.intersectObjects(bbGroups, true);
+        if (bbHits.length > 0) {
+          let bo = bbHits[0].object;
+          while (bo && (!bo.userData || !bo.userData.adSlotId)) bo = bo.parent;
+          if (bo && bo.userData && bo.userData.adSlotId && typeof openAdsModal === 'function') {
+            openAdsModal(bo.userData.adSlotId, 'deal');
+            activePointers.delete(e.pointerId);
+            if (activePointers.size < 2) lastPinchDist = null;
+            draggingPreview = false;
+            downPos = null;
+            return;
+          }
+        }
+      }
       const hits = raycaster.intersectObjects(buildGroup.children, true);
       if (hits.length > 0) {
         let obj = hits[0].object;
@@ -3237,6 +3255,31 @@
         if (expiredNames.length) showToast(`📣 Ad contract expired: ${expiredNames.join(', ')}`);
         if (typeof updateCityBillboards === 'function') updateCityBillboards();
       }
+      if (state.adSlotContracts && typeof state.adSlotContracts === 'object') {
+        let sponsorTotal = 0;
+        let expiredSlots = [];
+        Object.keys(state.adSlotContracts).forEach(slotId => {
+          const c = state.adSlotContracts[slotId];
+          if (!c || c.status !== 'active') return;
+          if (c.role === 'sponsor' && (c.dailyPayout || 0) > 0) {
+            state.money += c.dailyPayout;
+            sponsorTotal += c.dailyPayout;
+            c.paidSoFar = (c.paidSoFar || 0) + c.dailyPayout;
+          }
+          c.remainingDays = Math.max(0, (c.remainingDays || 0) - 1);
+          if (c.remainingDays <= 0) {
+            expiredSlots.push(c.companyName);
+            delete state.adSlotContracts[slotId];
+          }
+        });
+        if (sponsorTotal > 0) {
+          if (!Array.isArray(state.adTransactions)) state.adTransactions = [];
+          state.adTransactions.push({ ts: Date.now(), day: state.day, type: 'income', label: 'Daily Sponsor Payouts', amount: sponsorTotal });
+          showToast(`💼 Sponsors paid +$${sponsorTotal.toLocaleString()} today!`);
+        }
+        if (expiredSlots.length) showToast(`📣 Ad contract ended: ${expiredSlots.join(', ')}`);
+        if (typeof updateCityBillboards === 'function') updateCityBillboards();
+      }
       state.dailyExpenses = { upkeep, salaries, electricity, cleaning, loan: loanDue };
       state.money -= (upkeep + salaries + electricity + cleaning + loanDue);
       state.cleanliness = Math.max(30, state.cleanliness - Math.max(0, visitors.length * 0.25 - state.items.filter(i => i.id === 'trash_bin').length * 2));
@@ -3514,6 +3557,8 @@
       loanPayment: Math.max(0, Math.round(Number(state.loanPayment) || 0)),
       marketingBonus: Math.max(0, Math.round(Number(state.marketingBonus) || 0)),
       marketingCampaigns: Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.slice(0, 20) : [],
+      adSlotContracts: (state.adSlotContracts && typeof state.adSlotContracts === 'object') ? state.adSlotContracts : {},
+      adTransactions: Array.isArray(state.adTransactions) ? state.adTransactions.slice(-60) : [],
       updatedAt: Date.now()
     };
   }
@@ -3644,6 +3689,8 @@
         state.loanPayment = Math.max(0, Math.round(Number(p.loanPayment) || 0));
         state.marketingBonus = Math.max(0, Math.round(Number(p.marketingBonus) || 0));
         state.marketingCampaigns = Array.isArray(p.marketingCampaigns) ? p.marketingCampaigns.slice(0, 20) : [];
+        state.adSlotContracts = (p.adSlotContracts && typeof p.adSlotContracts === 'object') ? p.adSlotContracts : {};
+        state.adTransactions = Array.isArray(p.adTransactions) ? p.adTransactions.slice(-60) : [];
         if (typeof updateCityBillboards === 'function') updateCityBillboards();
         if (typeof applyWeatherMode === 'function') applyWeatherMode(state.weather);
         rebuildAllItems();
@@ -5115,6 +5162,8 @@
     state.loanPayment = 0;
     state.marketingBonus = 0;
     state.marketingCampaigns = [];
+    state.adSlotContracts = {};
+    state.adTransactions = [];
     state.persuadedCount = 0;
     state.achievements = [];
     state.aiCompetitors = createDefaultAICompetitors();
@@ -5785,6 +5834,14 @@
         rep += (c.rep || 0) * (c.level || 1);
       }
     });
+    if (state.adSlotContracts && typeof state.adSlotContracts === 'object') {
+      Object.values(state.adSlotContracts).forEach(c => {
+        if (c && c.status === 'active' && c.role === 'agency' && (c.remainingDays || 0) > 0) {
+          boost += (c.boost || 0.12);
+          rep += (c.rep || 8);
+        }
+      });
+    }
     return {
       arrivalMult: Math.min(2.2, 1 + boost),
       repBonus: Math.min(45, Math.round(rep)),
@@ -5851,56 +5908,347 @@
     return tex;
   }
 
+  const AD_SPONSOR_COMPANIES = [
+    { id: 'fizzpop',       name: 'FizzPop Drinks',       role: 'sponsor', tagline: 'REFRESHING FIZZ ALL DAY!',  color: '#e11d48', basePrice: 950,  days: 5, boost: 0,    rep: 4,  minMult: 1.0, maxMult: 1.24 },
+    { id: 'sunbank',       name: 'SunBank Finance',      role: 'sponsor', tagline: 'SMART SAVINGS • SUNBANK',   color: '#0284c7', basePrice: 1650, days: 7, boost: 0,    rep: 6,  minMult: 1.0, maxMult: 1.22 },
+    { id: 'turboev',       name: 'TurboEV Motors',       role: 'sponsor', tagline: 'DRIVE ELECTRIC • TURBOEV',  color: '#059669', basePrice: 2400, days: 7, boost: 0,    rep: 8,  minMult: 1.0, maxMult: 1.20 },
+    { id: 'local_ads',     name: 'Sunburst Local Media', role: 'agency',  tagline: 'NOW OPEN • VISIT TODAY!',   color: '#d97706', basePrice: 450,  days: 4, boost: 0.18, rep: 10, minMult: 0.74, maxMult: 1.0 },
+    { id: 'metro_ads',     name: 'MetroReach Agency',    role: 'agency',  tagline: 'BEST RIDES IN THE CITY!',   color: '#7c3aed', basePrice: 900,  days: 5, boost: 0.28, rep: 16, minMult: 0.76, maxMult: 1.0 },
+    { id: 'starlight_ads', name: 'Starlight Global Ads', role: 'agency',  tagline: 'MUST-SEE THEME PARK!',      color: '#0f766e', basePrice: 1600, days: 7, boost: 0.42, rep: 24, minMult: 0.78, maxMult: 1.0 }
+  ];
+  const AD_SLOTS = [
+    { id: 'entrance_west', name: 'Entrance West Billboard',   zone: 'entrance', x: -14, y: 0, z: 72,   ry: 0.25,  isBanner: false },
+    { id: 'entrance_east', name: 'Entrance East Billboard',   zone: 'entrance', x:  14, y: 0, z: 72,   ry: -0.25, isBanner: false },
+    { id: 'roadside_west', name: 'Street West Billboard',     zone: 'roadside', x: -30, y: 0, z: 82,   ry: 0.12,  isBanner: false },
+    { id: 'roadside_east', name: 'Street East Billboard',     zone: 'roadside', x:  30, y: 0, z: 82,   ry: -0.12, isBanner: false },
+    { id: 'highway_west',  name: 'Highway West Giant Sign',   zone: 'highway',  x: -56, y: 0, z: 84,   ry: 0.18,  isBanner: false },
+    { id: 'highway_east',  name: 'Highway East Giant Sign',   zone: 'highway',  x:  56, y: 0, z: 84,   ry: -0.18, isBanner: false },
+    { id: 'fence_west',    name: 'Park Fence Banner (West)',  zone: 'fence',    x: -11, y: 0, z: 20.6, ry: 0,     isBanner: true  },
+    { id: 'fence_east',    name: 'Park Fence Banner (East)',  zone: 'fence',    x:  11, y: 0, z: 20.6, ry: 0,     isBanner: true  }
+  ];
+
   function initCityBillboards() {
     if (cityBillboards.length > 0) return;
-    const spots = [
-      { x: -14, z: 72, ry: 0.25,  zone: 'entrance', label: 'ENTRANCE' },
-      { x:  14, z: 72, ry: -0.25, zone: 'entrance', label: 'ENTRANCE' },
-      { x: -30, z: 82, ry: 0.12,  zone: 'roadside', label: 'ROADSIDE' },
-      { x:  30, z: 82, ry: -0.12, zone: 'roadside', label: 'ROADSIDE' },
-      { x: -56, z: 84, ry: 0.18,  zone: 'highway',  label: 'HIGHWAY'  },
-      { x:  56, z: 84, ry: -0.18, zone: 'highway',  label: 'HIGHWAY'  }
-    ];
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
-    spots.forEach(sp => {
+    AD_SLOTS.forEach(sp => {
       const grp = new THREE.Group();
-      grp.position.set(sp.x, 0, sp.z);
+      grp.position.set(sp.x, sp.y || 0, sp.z);
       grp.rotation.y = sp.ry;
-      // Support poles
-      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
-      p1.position.set(-2.4, 3.1, 0);
-      const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
-      p2.position.set(2.4, 3.1, 0);
-      // Board backing
-      const board = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.9, 0.45), frameMat);
-      board.position.set(0, 7.6, 0);
+      grp.userData.adSlotId = sp.id;
       const screenMat = new THREE.MeshBasicMaterial({ map: createBillboardTexture('', '', false) });
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
-      front.position.set(0, 7.6, 0.25);
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
-      back.position.set(0, 7.6, -0.25);
-      back.rotation.y = Math.PI;
-      grp.add(p1, p2, board, front, back);
+      if (sp.isBanner) {
+        const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.2, 6), poleMat);
+        p1.position.set(-3.2, 1.6, 0);
+        const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.2, 6), poleMat);
+        p2.position.set(3.2, 1.6, 0);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 0.2), frameMat);
+        board.position.set(0, 2.3, 0);
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.9), screenMat);
+        front.position.set(0, 2.3, 0.12);
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.9), screenMat);
+        back.position.set(0, 2.3, -0.12);
+        back.rotation.y = Math.PI;
+        grp.add(p1, p2, board, front, back);
+      } else {
+        const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
+        p1.position.set(-2.4, 3.1, 0);
+        const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 8), poleMat);
+        p2.position.set(2.4, 3.1, 0);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.9, 0.45), frameMat);
+        board.position.set(0, 7.6, 0);
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
+        front.position.set(0, 7.6, 0.25);
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 4.4), screenMat);
+        back.position.set(0, 7.6, -0.25);
+        back.rotation.y = Math.PI;
+        grp.add(p1, p2, board, front, back);
+      }
+      grp.traverse(obj => { obj.userData = obj.userData || {}; obj.userData.adSlotId = sp.id; });
       scene.add(grp);
-      cityBillboards.push({ group: grp, screenMat, zone: sp.zone });
+      cityBillboards.push({ id: sp.id, group: grp, screenMat, zone: sp.zone, isBanner: sp.isBanner });
     });
   }
 
   function updateCityBillboards() {
     if (!cityBillboards.length) initCityBillboards();
+    const slotMap = (state.adSlotContracts && typeof state.adSlotContracts === 'object') ? state.adSlotContracts : {};
     const camps = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.filter(c => (c.remainingDays || 0) > 0) : [];
-    const zoneColors = { entrance: '#059669', roadside: '#0284c7', highway: '#7c3aed', digital: '#db2777', broadcast: '#d97706', event: '#dc2626' };
+    const zoneColors = { entrance: '#059669', roadside: '#0284c7', highway: '#7c3aed', digital: '#db2777', broadcast: '#d97706', event: '#dc2626', fence: '#0ea5e9' };
     cityBillboards.forEach(bb => {
-      const matched = camps.find(c => c.zone === bb.zone) || camps.find(c => c.zone === 'broadcast' || c.zone === 'event') || null;
       const oldMap = bb.screenMat.map;
-      bb.screenMat.map = matched
-        ? createBillboardTexture(state.parkName || 'Grand Vista Park', matched.label.toUpperCase(), true, zoneColors[matched.zone] || '#0284c7')
-        : createBillboardTexture('', '', false);
+      const slotDeal = slotMap[bb.id];
+      if (slotDeal && slotDeal.status === 'active') {
+        const title = slotDeal.role === 'sponsor' ? slotDeal.companyName : (state.parkName || 'Grand Vista Park');
+        const sub = slotDeal.tagline || (slotDeal.role === 'sponsor' ? 'OFFICIAL PARK SPONSOR' : 'OPEN NOW • VISIT TODAY!');
+        bb.screenMat.map = createBillboardTexture(title, sub, true, slotDeal.color || zoneColors[bb.zone] || '#0284c7');
+      } else {
+        const matched = camps.find(c => c.zone === bb.zone) || camps.find(c => c.zone === 'broadcast' || c.zone === 'event') || null;
+        bb.screenMat.map = matched
+          ? createBillboardTexture(state.parkName || 'Grand Vista Park', matched.label.toUpperCase(), true, zoneColors[matched.zone] || '#0284c7')
+          : createBillboardTexture('', '', false);
+      }
       bb.screenMat.needsUpdate = true;
       if (oldMap && oldMap.dispose) oldMap.dispose();
     });
   }
+
+  // ---------- INTERACTIVE SPONSORSHIP, NEGOTIATION & PAYMENT MODAL ----------
+  let adsModalTab = 'slots';
+  let activeAdSlotId = 'entrance_west';
+  let activeAdDraft = null; // { slotId, companyId, role, companyName, tagline, color, originalPrice, currentPrice, offerInput, days, boost, rep, status, round, log }
+
+  function startAdDraft(slotId, companyId) {
+    const comp = AD_SPONSOR_COMPANIES.find(c => c.id === companyId) || AD_SPONSOR_COMPANIES[0];
+    const slot = AD_SLOTS.find(s => s.id === slotId) || AD_SLOTS[0];
+    activeAdSlotId = slot.id;
+    activeAdDraft = {
+      slotId: slot.id,
+      slotName: slot.name,
+      companyId: comp.id,
+      companyName: comp.name,
+      role: comp.role,
+      tagline: comp.tagline,
+      color: comp.color,
+      originalPrice: comp.basePrice,
+      currentPrice: comp.basePrice,
+      offerInput: comp.role === 'agency' ? Math.round(comp.basePrice * 0.85) : Math.round(comp.basePrice * 1.12),
+      days: comp.days,
+      boost: comp.boost,
+      rep: comp.rep,
+      minMult: comp.minMult,
+      maxMult: comp.maxMult,
+      status: 'pending', // 'pending' | 'negotiating' | 'accepted' | 'rejected' | 'paid' | 'active'
+      round: 0,
+      log: [`Initial offer from ${comp.name}: $${comp.basePrice.toLocaleString()} (${comp.days} days).`]
+    };
+  }
+
+  function submitAdNegotiation(offerAmt) {
+    if (!activeAdDraft) return;
+    const d = activeAdDraft;
+    const offer = Math.max(50, Math.round(Number(offerAmt) || d.offerInput || d.currentPrice));
+    d.round += 1;
+    if (d.role === 'agency') {
+      const floor = Math.round(d.originalPrice * d.minMult);
+      if (offer >= floor) {
+        d.currentPrice = offer;
+        d.status = 'accepted';
+        d.log.push(`Round ${d.round}: You offered $${offer.toLocaleString()} — ACCEPTED! Click "Pay Now" to activate.`);
+      } else if (offer < Math.round(d.originalPrice * 0.5) || d.round >= 3) {
+        d.status = 'rejected';
+        d.log.push(`Round ${d.round}: Offer $${offer.toLocaleString()} was too low — REJECTED.`);
+      } else {
+        const counter = Math.round((d.currentPrice + Math.max(offer, floor)) / 2);
+        d.currentPrice = counter;
+        d.offerInput = counter;
+        d.status = 'negotiating';
+        d.log.push(`Round ${d.round}: You offered $${offer.toLocaleString()}. Counter-offer: $${counter.toLocaleString()}.`);
+      }
+    } else {
+      const ceil = Math.round(d.originalPrice * d.maxMult);
+      if (offer <= ceil) {
+        d.currentPrice = offer;
+        d.status = 'accepted';
+        d.log.push(`Round ${d.round}: You asked $${offer.toLocaleString()} — ACCEPTED! Click "Activate Deal" to start earning.`);
+      } else if (offer > Math.round(d.originalPrice * 1.6) || d.round >= 3) {
+        d.status = 'rejected';
+        d.log.push(`Round ${d.round}: Ask $${offer.toLocaleString()} exceeded budget — REJECTED.`);
+      } else {
+        const counter = Math.round((d.currentPrice + Math.min(offer, ceil)) / 2);
+        d.currentPrice = counter;
+        d.offerInput = counter;
+        d.status = 'negotiating';
+        d.log.push(`Round ${d.round}: You asked $${offer.toLocaleString()}. Counter-offer: $${counter.toLocaleString()}.`);
+      }
+    }
+  }
+
+  function completeAcceptedAdDeal() {
+    if (!activeAdDraft || activeAdDraft.status !== 'accepted') return false;
+    const d = activeAdDraft;
+    if (!state.adSlotContracts || typeof state.adSlotContracts !== 'object') state.adSlotContracts = {};
+    if (!Array.isArray(state.adTransactions)) state.adTransactions = [];
+    if (d.role === 'agency') {
+      if (state.money < d.currentPrice) {
+        showToast(`Need $${d.currentPrice.toLocaleString()} in-game money to pay!`);
+        return false;
+      }
+      state.money -= d.currentPrice;
+      state.adTransactions.push({ ts: Date.now(), day: state.day, type: 'expense', label: `${d.companyName} (${d.slotName})`, amount: d.currentPrice });
+    } else {
+      const advance = Math.round(d.currentPrice * 0.2);
+      state.money += advance;
+      state.adTransactions.push({ ts: Date.now(), day: state.day, type: 'income', label: `${d.companyName} Advance (${d.slotName})`, amount: advance });
+    }
+    const dailyPayout = d.role === 'sponsor' ? Math.round((d.currentPrice * 0.8) / d.days) : 0;
+    state.adSlotContracts[d.slotId] = {
+      slotId: d.slotId,
+      slotName: d.slotName,
+      companyId: d.companyId,
+      companyName: d.companyName,
+      role: d.role,
+      tagline: d.tagline,
+      color: d.color,
+      originalPrice: d.originalPrice,
+      finalPrice: d.currentPrice,
+      dailyPayout,
+      durationDays: d.days,
+      remainingDays: d.days,
+      boost: d.boost,
+      rep: d.rep,
+      status: 'active'
+    };
+    d.status = 'active';
+    d.log.push(d.role === 'agency'
+      ? `Paid $${d.currentPrice.toLocaleString()} (in-game). Ad is now ACTIVE on ${d.slotName}!`
+      : `Deal signed! Received 20% advance. Sponsor ad is now ACTIVE (+$${dailyPayout}/day)!`);
+    updateCityBillboards();
+    saveLocal();
+    updateHUD();
+    showToast(d.role === 'agency' ? `✅ Ad live on ${d.slotName}!` : `💼 Sponsor live on ${d.slotName}!`);
+    return true;
+  }
+
+  function renderAdsModal() {
+    const body = document.getElementById('ads-modal-body');
+    if (!body) return;
+    document.querySelectorAll('[data-ad-tab]').forEach(b => {
+      b.classList.toggle('blue', b.getAttribute('data-ad-tab') === adsModalTab);
+    });
+    const slotMap = (state.adSlotContracts && typeof state.adSlotContracts === 'object') ? state.adSlotContracts : {};
+
+    if (adsModalTab === 'slots') {
+      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;">
+        ${AD_SLOTS.map(sp => {
+          const active = slotMap[sp.id];
+          const badge = active ? `<span style="color:#4ade80;font-weight:700;">ACTIVE</span>` : `<span style="color:#94a3b8;">EMPTY</span>`;
+          return `<div class="panel-box" style="padding:10px;border:1px solid ${sp.id===activeAdSlotId?'#38bdf8':'rgba(148,163,184,0.2)'};">
+            <div style="display:flex;justify-content:space-between;font-size:12px;"><strong>${sp.name}</strong>${badge}</div>
+            <div style="font-size:11px;color:#cbd5e1;margin:5px 0;">${active ? `${escapeHtml(active.companyName)} • ${active.remainingDays}d left${active.role==='sponsor'?' • +$'+active.dailyPayout+'/d':''}` : 'No ad placed yet. Tap to choose a company.'}</div>
+            <button class="mini-btn blue" data-pick-slot="${sp.id}" style="width:100%;min-height:44px;font-size:13px;">${active ? 'Manage Spot' : 'Place Ad / Sponsor'}</button>
+          </div>`;
+        }).join('')}
+      </div>`;
+      body.querySelectorAll('[data-pick-slot]').forEach(b => b.onclick = () => {
+        activeAdSlotId = b.getAttribute('data-pick-slot');
+        adsModalTab = 'deal';
+        if (!activeAdDraft || activeAdDraft.slotId !== activeAdSlotId) {
+          startAdDraft(activeAdSlotId, AD_SPONSOR_COMPANIES[0].id);
+        }
+        renderAdsModal();
+      });
+      return;
+    }
+
+    if (adsModalTab === 'ledger') {
+      const txs = Array.isArray(state.adTransactions) ? [...state.adTransactions].reverse() : [];
+      const income = txs.filter(t => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0);
+      const expense = txs.filter(t => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0);
+      const net = income - expense;
+      body.innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+          <div class="panel-box"><div class="label">Ad Income</div><div class="val" style="color:#4ade80;">+$${income.toLocaleString()}</div></div>
+          <div class="panel-box"><div class="label">Ad Spend</div><div class="val" style="color:#f87171;">-$${expense.toLocaleString()}</div></div>
+          <div class="panel-box"><div class="label">Net Profit</div><div class="val" style="color:${net>=0?'#4ade80':'#f87171'};">${net>=0?'+':''}$${net.toLocaleString()}</div></div>
+        </div>
+        <div class="panel-box">
+          <div class="label" style="margin-bottom:6px;">Deals &amp; Payment History</div>
+          ${txs.length ? txs.slice(0, 30).map(t => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(148,163,184,0.15);font-size:12px;">
+            <span>Day ${t.day || 1}: ${escapeHtml(t.label)}</span>
+            <strong style="color:${t.type==='income'?'#4ade80':'#f87171'};">${t.type==='income'?'+':'-'}$${(t.amount||0).toLocaleString()}</strong>
+          </div>`).join('') : '<div style="font-size:12px;color:#94a3b8;">No transactions recorded yet.</div>'}
+        </div>`;
+      return;
+    }
+
+    // DEAL & NEGOTIATE TAB
+    const slot = AD_SLOTS.find(s => s.id === activeAdSlotId) || AD_SLOTS[0];
+    const existing = slotMap[slot.id];
+    if (!activeAdDraft || activeAdDraft.slotId !== slot.id) {
+      startAdDraft(slot.id, existing ? existing.companyId : AD_SPONSOR_COMPANIES[0].id);
+    }
+    const d = activeAdDraft;
+    const statusLabels = { pending: 'Pending', negotiating: 'Negotiating', accepted: 'Accepted', rejected: 'Rejected', paid: 'Paid', active: 'Active' };
+    const statusColors = { pending: '#facc15', negotiating: '#38bdf8', accepted: '#4ade80', rejected: '#f87171', paid: '#22d3ee', active: '#4ade80' };
+    const isAgency = d.role === 'agency';
+    body.innerHTML = `
+      <div class="panel-box" style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div><div class="label">Selected Spot</div><strong>${slot.name}</strong></div>
+          <div style="text-align:right;"><div class="label">Your Balance</div><strong style="color:#4ade80;">$${Math.round(state.money).toLocaleString()}</strong></div>
+        </div>
+        ${existing ? `<div style="margin-top:8px;padding:7px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+          <span>Live: <strong>${escapeHtml(existing.companyName)}</strong> (${existing.remainingDays}d left)</span>
+          <button class="mini-btn red" id="btn-ad-remove-slot" style="min-height:40px;">Remove Ad</button>
+        </div>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+        ${AD_SPONSOR_COMPANIES.map(c => `<button type="button" class="mini-btn ${c.id===d.companyId?'blue':''}" data-pick-comp="${c.id}" style="min-height:48px;text-align:left;padding:6px 10px;line-height:1.25;">
+          <div style="font-size:12px;font-weight:700;">${c.role==='sponsor'?'💼':'📣'} ${c.name}</div>
+          <div style="font-size:10px;opacity:0.85;">${c.role==='sponsor'?'Pays you +$'+c.basePrice:'Cost $'+c.basePrice} • ${c.days}d</div>
+        </button>`).join('')}
+      </div>
+      <div class="panel-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong>${escapeHtml(d.companyName)}</strong>
+          <span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(15,23,42,0.8);color:${statusColors[d.status]||'#fff'};border:1px solid ${statusColors[d.status]||'#64748b'};">${statusLabels[d.status]||d.status}</span>
+        </div>
+        <div style="font-size:12px;color:#cbd5e1;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+          <div>Original Price: <strong>$${d.originalPrice.toLocaleString()}</strong></div>
+          <div>Current Terms: <strong style="color:#fde047;">$${d.currentPrice.toLocaleString()}</strong></div>
+          <div>Duration: <strong>${d.days} days</strong></div>
+          <div>${isAgency ? `Expected Boost: <strong>+${Math.round(d.boost*100)}% guests</strong>` : `Expected Payout: <strong style="color:#4ade80;">+$${Math.round(d.currentPrice/d.days)}/day</strong>`}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+          <button type="button" class="mini-btn" id="btn-ad-step-down" style="min-height:44px;min-width:52px;">-5%</button>
+          <input type="number" class="input-field" id="inp-ad-offer" value="${d.offerInput}" style="flex:1;min-width:110px;min-height:44px;font-size:15px;" />
+          <button type="button" class="mini-btn" id="btn-ad-step-up" style="min-height:44px;min-width:52px;">+5%</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;">
+          <button type="button" class="mini-btn green" id="btn-ad-accept" style="min-height:46px;font-size:13px;" ${(d.status==='active'||d.status==='rejected')?'disabled':''}>✅ Accept</button>
+          <button type="button" class="mini-btn blue" id="btn-ad-negotiate" style="min-height:46px;font-size:13px;" ${(d.status==='accepted'||d.status==='active'||d.status==='rejected')?'disabled':''}>🤝 Negotiate</button>
+          <button type="button" class="mini-btn red" id="btn-ad-reject" style="min-height:46px;font-size:13px;">✕ Reject</button>
+        </div>
+        ${d.status === 'accepted' ? `<button type="button" class="act-btn place" id="btn-ad-pay-now" style="width:100%;min-height:50px;font-size:15px;margin-bottom:8px;">${isAgency ? `💳 Pay Now ($${d.currentPrice.toLocaleString()} In-Game)` : `✍️ Activate Sponsor Deal (+$${d.currentPrice.toLocaleString()})`}</button>` : ''}
+        <div style="background:rgba(15,23,42,0.65);border-radius:8px;padding:8px;max-height:110px;overflow:auto;font-size:11px;color:#cbd5e1;">
+          ${d.log.map(line => `<div style="margin-bottom:3px;">• ${escapeHtml(line)}</div>`).join('')}
+        </div>
+      </div>`;
+
+    const rmBtn = body.querySelector('#btn-ad-remove-slot');
+    if (rmBtn) rmBtn.onclick = () => { delete state.adSlotContracts[slot.id]; updateCityBillboards(); saveLocal(); renderAdsModal(); showToast('Ad removed from spot.'); };
+    body.querySelectorAll('[data-pick-comp]').forEach(b => b.onclick = () => { startAdDraft(slot.id, b.getAttribute('data-pick-comp')); renderAdsModal(); });
+    const inp = body.querySelector('#inp-ad-offer');
+    if (inp) inp.onchange = () => { d.offerInput = Math.max(50, Math.round(Number(inp.value) || d.currentPrice)); };
+    const dn = body.querySelector('#btn-ad-step-down');
+    if (dn) dn.onclick = () => { d.offerInput = Math.max(50, Math.round(d.offerInput * 0.95)); renderAdsModal(); };
+    const up = body.querySelector('#btn-ad-step-up');
+    if (up) up.onclick = () => { d.offerInput = Math.max(50, Math.round(d.offerInput * 1.05)); renderAdsModal(); };
+    const acc = body.querySelector('#btn-ad-accept');
+    if (acc) acc.onclick = () => { d.status = 'accepted'; d.log.push(`You accepted $${d.currentPrice.toLocaleString()}. No money deducted until you press Pay Now!`); renderAdsModal(); };
+    const neg = body.querySelector('#btn-ad-negotiate');
+    if (neg) neg.onclick = () => { const v = inp ? Number(inp.value) : d.offerInput; submitAdNegotiation(v); renderAdsModal(); };
+    const rej = body.querySelector('#btn-ad-reject');
+    if (rej) rej.onclick = () => { startAdDraft(slot.id, d.companyId); renderAdsModal(); showToast('Offer rejected. No money deducted.'); };
+    const pay = body.querySelector('#btn-ad-pay-now');
+    if (pay) pay.onclick = () => { if (completeAcceptedAdDeal()) renderAdsModal(); };
+  }
+
+  function openAdsModal(slotId, tab) {
+    if (slotId) activeAdSlotId = slotId;
+    if (tab) adsModalTab = tab;
+    renderAdsModal();
+    const m = document.getElementById('modal-ads');
+    if (m) m.classList.add('show');
+  }
+
+  const btnAdsHud = document.getElementById('btn-ads');
+  if (btnAdsHud) btnAdsHud.onclick = () => openAdsModal(activeAdSlotId, 'slots');
+  document.querySelectorAll('[data-ad-tab]').forEach(b => b.onclick = () => {
+    adsModalTab = b.getAttribute('data-ad-tab') || 'slots';
+    renderAdsModal();
+  });
 
   // Initialize city billboards immediately so they are always visible in the 3D world
   initCityBillboards();
