@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Grand Vista Park Tycoon 3D</title>
-  <link rel="stylesheet" href="style.css?v=20261220r17" />
+  <link rel="stylesheet" href="style.css?v=20261221r18" />
 </head>
 <body>
     <canvas id="game-canvas"></canvas>
@@ -61,6 +61,7 @@
       <button class="hud-btn" id="btn-manage">📊 Manage</button>
       <button class="hud-btn" id="btn-staff">👷 Staff</button>
       <button class="hud-btn" id="btn-compete">🏆 Compete</button>
+      <button class="hud-btn" id="btn-ads">📣 Ads</button>
       <button class="hud-btn primary" id="btn-multi">🌐 Online</button>
       <button class="hud-btn" id="btn-save">💾 Save</button>
       <button class="hud-btn" id="btn-audio-toggle" title="Mute / Unmute Audio">🔊</button>
@@ -436,6 +437,23 @@
   </div>
 
   <!-- VEHICLE GARAGE & CUSTOMIZATION MODAL -->
+
+  <!-- ADVERTISING & SPONSORSHIP MODAL -->
+  <div class="modal-backdrop" id="modal-ads">
+    <div class="modal-card" style="max-width:680px;width:95vw;">
+      <div class="modal-head">
+        <h2>📣 Advertising &amp; Sponsorship</h2>
+        <button class="mini-btn" data-close="modal-ads" style="min-width:44px;min-height:44px;">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button type="button" class="mini-btn blue" data-ad-tab="slots" style="min-height:44px;padding:0 14px;font-size:13px;">📍 Ad Spots (8)</button>
+        <button type="button" class="mini-btn" data-ad-tab="deal" style="min-height:44px;padding:0 14px;font-size:13px;">🤝 Companies &amp; Negotiate</button>
+        <button type="button" class="mini-btn" data-ad-tab="ledger" style="min-height:44px;padding:0 14px;font-size:13px;">📒 Income &amp; Ledger</button>
+      </div>
+      <div id="ads-modal-body" style="max-height:62vh;overflow:auto;"></div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="modal-garage">
     <div class="modal-card">
       <div class="modal-head">
@@ -508,20 +526,20 @@
       // Load Socket.IO first. The game engine calls io() during startup,
       // so loading this script in parallel can create a false offline state.
       loadScript('/socket.io/socket.io.js', function () {
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r17', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r17', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r17', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r17');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r18', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r18', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r18', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r18');
             });
           });
         });
       }, function () {
         // Keep the single-player game available if the multiplayer endpoint
         // is unavailable; the Online panel will show the connection problem.
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261220r17', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261220r17', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261220r17', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261220r17');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r18', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r18', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r18', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r18');
             });
           });
         });
