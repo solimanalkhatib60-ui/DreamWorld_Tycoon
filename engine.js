@@ -230,7 +230,7 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x7cc4f5);
-  scene.fog = new THREE.FogExp2(0xc4e5f7, 0.0032);
+  scene.fog = new THREE.FogExp2(0xc4e5f7, 0.0011);
 
   const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.5, 1800);
 
@@ -404,7 +404,15 @@
       const plot = new THREE.Group();
       plot.position.set(dx, 0, dz);
       const grass = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), new THREE.MeshStandardMaterial({ color: 0x68a84f, roughness: 1 }));
-      grass.rotation.x = -Math.PI / 2; grass.position.y = -0.035; grass.receiveShadow = true; plot.add(grass);
+      grass.rotation.x = -Math.PI / 2; grass.position.y = -0.035; grass.receiveShadow = true;
+      grass.userData.sharedOwnerId = member.playerId;
+      grass.userData.sharedOwnerName = member.name || 'Friend';
+      plot.add(grass);
+      // Entrance plaza road connecting neighbor park cleanly to the shared avenue
+      const nApron = new THREE.Mesh(new THREE.PlaneGeometry(16, 22), new THREE.MeshStandardMaterial({ color: 0x3f4b59, roughness: 0.96 }));
+      nApron.rotation.x = -Math.PI / 2;
+      nApron.position.set(0, -0.025, half + 11);
+      plot.add(nApron);
       const borderParts = [
         [0, 0.42, -half, half * 2 + 1, 0.18, 0.35],
         [0, 0.42, half, half * 2 + 1, 0.18, 0.35],
@@ -425,6 +433,10 @@
           model.position.set(Number(item.x) || 0, 0, Number(item.z) || 0);
           model.rotation.y = Number(item.rotY) || 0;
           if (item.level > 1) model.scale.setScalar(1 + (item.level - 1) * 0.08);
+          model.userData.sharedOwnerId = member.playerId;
+          model.userData.sharedOwnerName = member.name || 'Friend';
+          model.userData.sharedItemUid = item.uid;
+          model.userData.sharedItemId = item.id;
           plot.add(model);
           if (def.type === 'ride') {
             sharedWorldAnimatedRides.push({
@@ -531,6 +543,7 @@
     });
 
     sharedWorldSignature = members.map(m => `${m.playerId}:${m.plotSlot}:${m.plotX}:${m.plotZ}:${m.parkData && m.parkData.updatedAt || 0}`).join('|');
+    if (!state.visitingOwnerId) sharedWorldGroup.visible = true;
     // Reposition remote players using the same plot offsets as the shared map.
     remoteAvatars.forEach((entry, pid) => {
       const m = members.find(x => x.playerId === pid);
@@ -1784,6 +1797,41 @@
         if (obj && obj.userData.uid) {
           openInspector(obj.userData.uid);
         }
+      } else if (sharedWorldGroup.visible && sharedWorldGroup.children.length > 0) {
+        // Allow tapping any ride/building/ground on a friend's park directly in the shared world!
+        const swHits = raycaster.intersectObjects(sharedWorldGroup.children, true);
+        if (swHits.length > 0) {
+          let so = swHits[0].object;
+          while (so && !so.userData.sharedOwnerId && so.parent && so.parent !== sharedWorldGroup) so = so.parent;
+          if (so && so.userData && so.userData.sharedOwnerId) {
+            const targetOwnerId = so.userData.sharedOwnerId;
+            const targetOwnerName = so.userData.sharedOwnerName || 'Friend';
+            const targetItemUid = so.userData.sharedItemUid || null;
+            if (socket && socket.connected && roomInfo) {
+              socket.emit('park:visit', { ownerId: targetOwnerId }, vr => {
+                if (!vr || !vr.ok) return showToast(vr?.error || 'Could not enter friend park.');
+                enterVisitedPark(vr.ownerId, vr.ownerName, vr.canEdit, vr.parkData);
+                if (targetItemUid) {
+                  setTimeout(() => { try { openInspector(targetItemUid); } catch (_e) {} }, 120);
+                }
+              });
+            } else {
+              const m = roomInfo && roomInfo.members ? roomInfo.members.find(x => x.playerId === targetOwnerId) : null;
+              if (m && m.parkData) {
+                enterVisitedPark(m.playerId, targetOwnerName, false, m.parkData);
+                if (targetItemUid) {
+                  setTimeout(() => { try { openInspector(targetItemUid); } catch (_e) {} }, 120);
+                }
+              }
+            }
+            activePointers.delete(e.pointerId);
+            if (activePointers.size < 2) lastPinchDist = null;
+            draggingPreview = false;
+            downPos = null;
+            return;
+          }
+        }
+        closeInspector();
       } else {
         closeInspector();
       }
