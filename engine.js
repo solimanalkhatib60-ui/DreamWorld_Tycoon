@@ -378,6 +378,12 @@
     const me = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === state.playerId) : null;
     return { x: me ? Number(me.plotX) || 0 : 0, z: me ? Number(me.plotZ) || 0 : 0 };
   }
+  function getActiveViewPlotOffset() {
+    const viewOwnerId = state.visitingOwnerId || state.playerId;
+    const ownerMember = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === viewOwnerId) : null;
+    if (ownerMember) return { x: Number(ownerMember.plotX) || 0, z: Number(ownerMember.plotZ) || 0 };
+    return getLocalPlotOffset();
+  }
   function rebuildSharedWorld() {
     while (sharedWorldGroup.children.length) sharedWorldGroup.remove(sharedWorldGroup.children[0]);
     const localOffset = getLocalPlotOffset();
@@ -416,6 +422,36 @@
           plot.add(model);
         } catch (_e) {}
       });
+      if (data.adSlotContracts && typeof data.adSlotContracts === 'object') {
+        const slotGoals = {
+          fence_west:    { x: -Math.max(11, Math.round(half * 0.44)), z: half + 1.0, ry: 0, isBanner: true },
+          fence_east:    { x:  Math.max(11, Math.round(half * 0.44)), z: half + 1.0, ry: 0, isBanner: true },
+          entrance_west: { x: -Math.max(14, Math.round(half * 0.46)), z: Math.max(half + 11, 72), ry: 0.25, isBanner: false },
+          entrance_east: { x:  Math.max(14, Math.round(half * 0.46)), z: Math.max(half + 11, 72), ry: -0.25, isBanner: false },
+          roadside_west: { x: -Math.max(30, Math.round(half * 0.85)), z: Math.max(half + 18, 82), ry: 0.12, isBanner: false },
+          roadside_east: { x:  Math.max(30, Math.round(half * 0.85)), z: Math.max(half + 18, 82), ry: -0.12, isBanner: false },
+          highway_west:  { x: -Math.max(56, Math.round(half * 1.15)), z: Math.max(half + 22, 84), ry: 0.18, isBanner: false },
+          highway_east:  { x:  Math.max(56, Math.round(half * 1.15)), z: Math.max(half + 22, 84), ry: -0.18, isBanner: false }
+        };
+        Object.entries(data.adSlotContracts).forEach(([slotId, c]) => {
+          if (!c || (c.status !== 'active' && c.status !== 'paid')) return;
+          const g = slotGoals[slotId];
+          if (!g) return;
+          try {
+            const grp = new THREE.Group();
+            grp.position.set(g.x, 0, g.z);
+            grp.rotation.y = g.ry;
+            const mat = new THREE.MeshBasicMaterial({ map: createBillboardTexture(c.companyName || 'SPONSOR', c.tagline || 'OFFICIAL PARTNER', true, c.color || '#0284c7') });
+            const frame = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+            const board = new THREE.Mesh(new THREE.BoxGeometry(g.isBanner ? 6.8 : 9.6, g.isBanner ? 2.2 : 4.9, 0.3), frame);
+            board.position.y = g.isBanner ? 2.3 : 7.6;
+            const face = new THREE.Mesh(new THREE.PlaneGeometry(g.isBanner ? 6.4 : 9.0, g.isBanner ? 1.9 : 4.4), mat);
+            face.position.set(0, g.isBanner ? 2.3 : 7.6, 0.2);
+            grp.add(board, face);
+            plot.add(grp);
+          } catch (_e) {}
+        });
+      }
       sharedWorldGroup.add(plot);
     });
 
@@ -3585,9 +3621,24 @@
       socket.on('player:parkChanged', data => updateRemoteAvatar(data));
       socket.on('park:updated', ({ ownerId, parkData }) => {
         const currentOwner = state.visitingOwnerId || state.playerId;
-        if (ownerId === currentOwner && ownerId !== state.playerId) {
-          state.items = parkData.items || [];
+        if (ownerId === currentOwner && ownerId !== state.playerId && parkData) {
+          const lvl = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(parkData.expansionLevel) || 0));
+          const nextHalf = LAND_EXPANSIONS[lvl].half;
+          const resized = nextHalf !== state.parkHalf;
+          state.expansionLevel = lvl;
+          state.parkHalf = nextHalf;
+          state.parkName = parkData.parkName || state.parkName;
+          state.isOpen = Boolean(parkData.isOpen);
+          state.items = Array.isArray(parkData.items) ? JSON.parse(JSON.stringify(parkData.items)) : [];
+          state.employees = Array.isArray(parkData.employees) ? JSON.parse(JSON.stringify(parkData.employees)) : [];
+          state.adSlotContracts = (parkData.adSlotContracts && typeof parkData.adSlotContracts === 'object')
+            ? JSON.parse(JSON.stringify(parkData.adSlotContracts))
+            : {};
+          if (resized) rebuildPlotGeometry(state.parkHalf);
           rebuildAllItems();
+          if (typeof rebuildStaff === 'function') rebuildStaff();
+          if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(state.parkHalf);
+          if (typeof updateCityBillboards === 'function') updateCityBillboards();
         }
       });
       socket.on('park:permissionUpdated', ({ ownerId, canEdit }) => {
@@ -3679,8 +3730,10 @@
 
   function updateRemoteAvatar(data) {
     if (!data || !data.playerId || data.playerId === state.playerId) return;
-    const localOffset = getLocalPlotOffset();
-    const samePark = true;
+    const viewOffset = getActiveViewPlotOffset();
+    const myViewOwner = state.visitingOwnerId || state.playerId;
+    const remoteOwner = data.visitingParkOwnerId || data.playerId;
+    const samePark = !state.visitingOwnerId || remoteOwner === myViewOwner;
     let entry = remoteAvatars.get(data.playerId);
     const isNew = !entry;
     if (isNew) {
@@ -3707,12 +3760,12 @@
     }
     const member = roomInfo && roomInfo.members ? roomInfo.members.find(m => m.playerId === data.playerId) : null;
     if (data.worldPosition) {
-      entry.offset = { x: -localOffset.x, z: -localOffset.z };
+      entry.offset = { x: -viewOffset.x, z: -viewOffset.z };
       entry.worldPosition = true;
     } else {
       entry.offset = {
-        x: (Number(data.plotX ?? (member && member.plotX)) || 0) - localOffset.x,
-        z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - localOffset.z
+        x: (Number(data.plotX ?? (member && member.plotX)) || 0) - viewOffset.x,
+        z: (Number(data.plotZ ?? (member && member.plotZ)) || 0) - viewOffset.z
       };
     }
     if (data.pos && typeof data.pos === 'object') {
@@ -3803,58 +3856,191 @@
 
     const list = document.getElementById('mp-members-list');
     list.innerHTML = '';
+    const myMember = roomInfo.members.find(x => x.playerId === state.playerId);
+    const myAllowed = new Set((myMember && Array.isArray(myMember.canEditMap)) ? myMember.canEditMap : []);
     roomInfo.members.forEach(m => {
       const row = document.createElement('div');
       row.className = 'staff-row';
       const isMe = m.playerId === state.playerId;
-      row.innerHTML = `<div><strong>${escapeHtml(m.name)}</strong> ${isMe ? '(You)' : ''}<div style="font-size:12px;color:#94a3b8;">${escapeHtml(m.parkName || '')} · ${m.online ? '🟢 Online' : '⚫ Offline'}</div></div>`;
+      const itemCount = (m.parkData && Array.isArray(m.parkData.items)) ? m.parkData.items.length : 0;
+      const sizeLbl = (m.parkData && Number(m.parkData.parkHalf)) ? `${Number(m.parkData.parkHalf) * 2}m` : '';
+      const meta = [m.parkName || '', sizeLbl, itemCount ? `${itemCount} items` : 'Empty', m.online ? '🟢 Online' : '⚫ Saved'].filter(Boolean).join(' · ');
+      row.innerHTML = `<div><strong>${escapeHtml(m.name)}</strong> ${isMe ? '(You)' : ''}<div style="font-size:12px;color:#94a3b8;">${escapeHtml(meta)}</div></div>`;
       if (!isMe) {
-        const plot = document.createElement('span');
-        plot.className = 'mini-btn';
-        plot.textContent = 'Own plot';
-        plot.title = 'Walk or drive to this park in the shared world';
-        row.appendChild(plot);
+        const btns = document.createElement('div');
+        btns.style.display = 'flex';
+        btns.style.gap = '6px';
+        btns.style.flexWrap = 'wrap';
+        const visitBtn = document.createElement('button');
+        visitBtn.className = 'mini-btn blue';
+        visitBtn.textContent = (state.visitingOwnerId === m.playerId) ? 'VIEWING' : 'VISIT PARK';
+        visitBtn.onclick = () => {
+          if (!socket || !socket.connected) return showToast('Connect to multiplayer server first.');
+          socket.emit('park:visit', { ownerId: m.playerId }, vr => {
+            if (!vr || !vr.ok) return showToast(vr?.error || 'Could not load friend park.');
+            enterVisitedPark(vr.ownerId, vr.ownerName, vr.canEdit, vr.parkData);
+          });
+        };
+        btns.appendChild(visitBtn);
+        const allowBuild = myAllowed.has(m.playerId);
+        const permBtn = document.createElement('button');
+        permBtn.className = allowBuild ? 'mini-btn orange' : 'mini-btn';
+        permBtn.textContent = allowBuild ? 'Revoke Build' : 'Allow Build';
+        permBtn.onclick = () => {
+          if (!socket || !socket.connected) return;
+          socket.emit('park:setPermission', { targetPlayerId: m.playerId, allow: !allowBuild });
+          showToast(!allowBuild ? `Granted build permission to ${m.name}.` : `Revoked build permission for ${m.name}.`);
+        };
+        btns.appendChild(permBtn);
+        row.appendChild(btns);
       }
       list.appendChild(row);
     });
   }
 
   let homeBackup = null;
+  function deepClone(v) {
+    try { return JSON.parse(JSON.stringify(v)); } catch (_e) { return v; }
+  }
+  function clearLiveParkEntities() {
+    while (visitorGroup.children.length > 0) visitorGroup.remove(visitorGroup.children[0]);
+    visitors.length = 0;
+    if (typeof rideQueues !== 'undefined' && rideQueues.clear) rideQueues.clear();
+  }
   function enterVisitedPark(ownerId, ownerName, canEdit, parkData) {
-    if (!homeBackup) homeBackup = getParkSnapshot();
+    if (!ownerId || ownerId === state.playerId) {
+      if (state.visitingOwnerId) returnHomePark();
+      return;
+    }
+    if (!parkData || typeof parkData !== 'object') {
+      showToast(`Could not load ${ownerName || 'friend'}'s saved park data.`);
+      return;
+    }
+    if (!homeBackup) homeBackup = deepClone(getParkSnapshot());
+    if (typeof cancelPreview === 'function') cancelPreview();
+    if (typeof closeInspector === 'function') closeInspector();
+    if (playerRideSession) {
+      if (typeof endPlayerRide === 'function') endPlayerRide();
+      playerRideSession = null;
+    }
+
     state.visitingOwnerId = ownerId;
-    state.canEditCurrentPark = canEdit;
-    const lvl = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(parkData?.expansionLevel) || 0));
-    rebuildPlotGeometry(LAND_EXPANSIONS[lvl].half);
-    state.items = (parkData && parkData.items) ? parkData.items : [];
+    state.canEditCurrentPark = Boolean(canEdit);
+    state.driving = false;
+
+    const lvl = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(parkData.expansionLevel) || 0));
+    state.expansionLevel = lvl;
+    state.parkHalf = LAND_EXPANSIONS[lvl].half;
+    state.parkName = parkData.parkName || `${ownerName || 'Friend'}'s Park`;
+    state.cityName = parkData.cityName || state.cityName;
+    state.isOpen = Boolean(parkData.isOpen);
+    state.entranceFee = Number.isFinite(Number(parkData.entranceFee)) ? Number(parkData.entranceFee) : 15;
+    state.rating = Number.isFinite(Number(parkData.rating)) ? Number(parkData.rating) : 0;
+    state.ratingScore = Number.isFinite(Number(parkData.ratingScore)) ? Number(parkData.ratingScore) : 0;
+    state.items = Array.isArray(parkData.items) ? deepClone(parkData.items) : [];
+    state.employees = Array.isArray(parkData.employees) ? deepClone(parkData.employees) : [];
+    state.adSlotContracts = (parkData.adSlotContracts && typeof parkData.adSlotContracts === 'object')
+      ? deepClone(parkData.adSlotContracts)
+      : {};
+
+    sharedWorldGroup.visible = false;
+    clearLiveParkEntities();
+    rebuildPlotGeometry(state.parkHalf);
     rebuildAllItems();
+    if (typeof rebuildStaff === 'function') rebuildStaff();
+    if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(state.parkHalf);
+    if (typeof updateCityBillboards === 'function') updateCityBillboards();
+    if (typeof updateWorldSigns === 'function') updateWorldSigns();
+
+    // Populate friend's live visitors if their park is open and has attractions/items
+    if (state.isOpen && state.items.length > 0 && typeof spawnVisitor === 'function') {
+      const targetVis = Math.max(0, Math.min(18, Number(parkData.visitorCount) || 6));
+      for (let i = 0; i < targetVis; i++) {
+        try { spawnVisitor(); } catch (_e) {}
+      }
+    }
+
+    const spawnZ = Math.max(8, state.parkHalf - 5);
     playerState.x = 0;
-    playerState.z = 18;
-    playerMesh.position.set(0, 0, 18);
-    document.getElementById('visiting-text').textContent = `Visiting ${ownerName}'s Park ${canEdit ? '(Can Build)' : '(View Only)'}`;
-    document.getElementById('visiting-banner').classList.add('show');
-    document.getElementById('modal-multi').classList.remove('show');
-    showToast(`Entered ${ownerName}'s park!`);
+    playerState.y = 0;
+    playerState.z = spawnZ;
+    playerState.vy = 0;
+    playerState.grounded = true;
+    playerState.ridingId = null;
+    playerMesh.position.set(0, 0, spawnZ);
+
+    if (roomInfo) syncRemoteAvatarsFromRoom(roomInfo);
+    sendMoveNow();
+
+    const bannerText = `Visiting ${ownerName || 'Friend'}'s Park — ${state.parkName} (${state.items.length} items) ${state.canEditCurrentPark ? '[Can Build]' : '[View Only]'}`;
+    const vt = document.getElementById('visiting-text');
+    if (vt) vt.textContent = bannerText;
+    const vb = document.getElementById('visiting-banner');
+    if (vb) vb.classList.add('show');
+    const mm = document.getElementById('modal-multi');
+    if (mm) mm.classList.remove('show');
+    if (typeof renderRoomUI === 'function') renderRoomUI();
+    showToast(`Entered ${ownerName || 'Friend'}'s park (${state.items.length} buildings & rides)!`);
   }
 
   function returnHomePark() {
+    if (typeof cancelPreview === 'function') cancelPreview();
+    if (typeof closeInspector === 'function') closeInspector();
+    if (playerRideSession) {
+      if (typeof endPlayerRide === 'function') endPlayerRide();
+      playerRideSession = null;
+    }
     state.visitingOwnerId = null;
     state.canEditCurrentPark = true;
+    state.driving = false;
+    clearLiveParkEntities();
     if (homeBackup) {
-      state.items = homeBackup.items || [];
-      state.expansionLevel = homeBackup.expansionLevel || 0;
+      state.parkName = homeBackup.parkName || state.parkName;
+      state.cityName = homeBackup.cityName || state.cityName;
+      state.money = Number.isFinite(Number(homeBackup.money)) ? Number(homeBackup.money) : state.money;
+      state.isOpen = Boolean(homeBackup.isOpen);
+      state.entranceFee = Number.isFinite(Number(homeBackup.entranceFee)) ? Number(homeBackup.entranceFee) : 15;
+      state.day = Number.isFinite(Number(homeBackup.day)) ? Number(homeBackup.day) : state.day;
+      state.rating = Number.isFinite(Number(homeBackup.rating)) ? Number(homeBackup.rating) : 0;
+      state.ratingScore = Number.isFinite(Number(homeBackup.ratingScore)) ? Number(homeBackup.ratingScore) : 0;
+      state.expansionLevel = Math.max(0, Math.min(LAND_EXPANSIONS.length - 1, Number(homeBackup.expansionLevel) || 0));
       state.parkHalf = LAND_EXPANSIONS[state.expansionLevel].half;
-      rebuildPlotGeometry(state.parkHalf);
+      state.items = Array.isArray(homeBackup.items) ? deepClone(homeBackup.items) : [];
+      state.employees = Array.isArray(homeBackup.employees) ? deepClone(homeBackup.employees) : [];
+      state.adSlotContracts = (homeBackup.adSlotContracts && typeof homeBackup.adSlotContracts === 'object')
+        ? deepClone(homeBackup.adSlotContracts)
+        : {};
+      state.marketingBonus = Number(homeBackup.marketingBonus) || 0;
+      state.marketingCampaigns = Array.isArray(homeBackup.marketingCampaigns) ? deepClone(homeBackup.marketingCampaigns) : [];
       homeBackup = null;
     }
+    sharedWorldGroup.visible = true;
+    rebuildPlotGeometry(state.parkHalf);
     rebuildAllItems();
+    if (typeof rebuildStaff === 'function') rebuildStaff();
+    if (typeof repositionAdBillboardsForLand === 'function') repositionAdBillboardsForLand(state.parkHalf);
+    if (typeof updateCityBillboards === 'function') updateCityBillboards();
+    if (typeof updateWorldSigns === 'function') updateWorldSigns();
+    rebuildSharedWorld();
+
+    const spawnZ = Math.max(8, state.parkHalf - 5);
     playerState.x = 0;
-    playerState.z = 18;
-    playerMesh.position.set(0, 0, 18);
-    document.getElementById('visiting-banner').classList.remove('show');
+    playerState.y = 0;
+    playerState.z = spawnZ;
+    playerState.vy = 0;
+    playerState.grounded = true;
+    playerState.ridingId = null;
+    playerMesh.position.set(0, 0, spawnZ);
+
+    const vb = document.getElementById('visiting-banner');
+    if (vb) vb.classList.remove('show');
     if (socket && socket.connected && roomInfo) {
       socket.emit('park:visit', { ownerId: state.playerId });
     }
+    if (roomInfo) syncRemoteAvatarsFromRoom(roomInfo);
+    sendMoveNow();
+    if (typeof updateHUD === 'function') updateHUD();
+    if (typeof renderRoomUI === 'function') renderRoomUI();
     showToast('Returned to your park!');
   }
 
