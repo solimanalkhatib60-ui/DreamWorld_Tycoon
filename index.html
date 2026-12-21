@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Grand Vista Park Tycoon 3D</title>
-  <link rel="stylesheet" href="style.css?v=20261221r24" />
+  <link rel="stylesheet" href="style.css?v=20261221r30" />
 </head>
 <body>
     <canvas id="game-canvas"></canvas>
@@ -61,6 +61,7 @@
       <button class="hud-btn" id="btn-manage">📊 Manage</button>
       <button class="hud-btn" id="btn-staff">👷 Staff</button>
       <button class="hud-btn" id="btn-compete">🏆 Compete</button>
+      <button class="hud-btn" id="btn-leaderboard">🥇 Ranks</button>
       <button class="hud-btn" id="btn-ads">📣 Ads</button>
       <button class="hud-btn primary" id="btn-multi">🌐 Online</button>
       <button class="hud-btn" id="btn-save">💾 Save</button>
@@ -74,6 +75,12 @@
   <div id="visiting-banner">
     <span id="visiting-text">Visiting Friend's Park</span>
     <button class="mini-btn" id="btn-return-home">Return to My Park</button>
+  </div>
+
+  <!-- LIVE MULTIPLAYER FRIEND RADAR / MINI-MAP -->
+  <div id="mp-minimap" style="display:none; position:fixed; top:76px; right:12px; z-index:45; width:124px; background:rgba(15,23,42,0.82); border:1.5px solid rgba(168,85,247,0.72); border-radius:14px; padding:6px; box-shadow:0 6px 20px rgba(0,0,0,0.4); backdrop-filter:blur(6px); pointer-events:none; user-select:none;" title="Friend radar">
+    <canvas id="mp-minimap-cv" width="112" height="112" style="display:block; border-radius:9px;"></canvas>
+    <div id="mp-minimap-lbl" style="font-size:10px; font-weight:700; color:#e2e8f0; text-align:center; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Friend Radar</div>
   </div>
 
   <div id="toast" title="Tap to dismiss"></div>
@@ -200,6 +207,20 @@
   </div>
 
   <!-- MULTIPLAYER ONLINE MODAL -->
+  <!-- LIVE MULTIPLAYER LEADERBOARD MODAL -->
+  <div class="modal-backdrop" id="modal-leaderboard">
+    <div class="modal-card" style="max-width:760px;">
+      <div class="modal-head">
+        <h2>🥇 Live Park Leaderboard</h2>
+        <button class="mini-btn" data-close="modal-leaderboard">✕</button>
+      </div>
+      <div id="lb-category-tabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+      <div id="lb-my-rank-bar" class="panel-box" style="margin-bottom:10px;border-color:rgba(34,197,94,0.55);background:rgba(20,83,45,0.28);"></div>
+      <div id="lb-list" style="max-height:46vh;overflow-y:auto;display:grid;gap:8px;"></div>
+      <div id="lb-compare-box" class="panel-box" style="display:none;margin-top:10px;"></div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="modal-multi">
     <div class="modal-card">
       <div class="modal-head">
@@ -246,8 +267,13 @@
         </div>
 
         <div class="panel-box" style="margin-top:10px;">
-          <div class="label" style="margin-bottom:6px;">Friends in This World (each player owns a separate park)</div>
+          <div class="label" style="margin-bottom:6px;">Shared World Parks (Walk down the avenue or tap VISIT PARK)</div>
           <div id="mp-members-list"></div>
+        </div>
+
+        <div class="panel-box" style="margin-top:10px;">
+          <div class="label" style="margin-bottom:6px;">🏆 Live Competition Leaderboard</div>
+          <div id="mp-leaderboard" style="font-size:12px;color:#e2e8f0;"></div>
         </div>
 
         <div class="panel-box" style="margin-top:10px;">
@@ -526,20 +552,20 @@
       // Load Socket.IO first. The game engine calls io() during startup,
       // so loading this script in parallel can create a false offline state.
       loadScript('/socket.io/socket.io.js', function () {
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r24', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r24', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r24', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r24');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r30', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r30', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r30', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r30');
             });
           });
         });
       }, function () {
         // Keep the single-player game available if the multiplayer endpoint
         // is unavailable; the Online panel will show the connection problem.
-        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r24', function () {
-          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r24', function () {
-            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r24', function () {
-              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r24');
+        window.__bootProgress(18, 'Loading Park...', 'Loading textures module...'); loadScript('textures.js?v=20261221r30', function () {
+          window.__bootProgress(28, 'Loading Park...', 'Loading ride catalog...'); loadScript('catalog.js?v=20261221r30', function () {
+            window.__bootProgress(38, 'Loading Buildings...', 'Loading 3D models module...'); loadScript('models.js?v=20261221r30', function () {
+              window.__bootProgress(46, 'Preparing Environment...', 'Starting game engine...'); loadScript('engine.js?v=20261221r30');
             });
           });
         });
