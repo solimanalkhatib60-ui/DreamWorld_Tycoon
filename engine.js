@@ -39,18 +39,10 @@
     return getDefaultMinHeightCm(def);
   }
 
-  function createHeightCheckStanchion(minCm) {
-    const grp = new THREE.Group();
-    grp.userData.isHeightStanchion = true;
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.3 });
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.12, 10), baseMat);
-    base.position.y = 0.06;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.9, 8), poleMat);
-    post.position.y = 0.95;
-    const barY = Math.max(0.75, Math.min(1.75, (minCm / 100)));
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 }));
-    arm.position.set(0.32, barY, 0);
+  const heightTexCache = new Map();
+  let _stanchionMats = null;
+  function getHeightSignTexture(minCm) {
+    if (heightTexCache.has(minCm)) return heightTexCache.get(minCm);
     const cv = document.createElement('canvas');
     cv.width = 128; cv.height = 256;
     const ctx = cv.getContext('2d');
@@ -67,7 +59,31 @@
       ctx.fillText(`${mark} cm`, 78, yy + 5);
     });
     const tex = new THREE.CanvasTexture(cv);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.96), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    heightTexCache.set(minCm, tex);
+    return tex;
+  }
+  function createHeightCheckStanchion(minCm) {
+    if (!_stanchionMats) {
+      _stanchionMats = {
+        pole: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.3 }),
+        base: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 }),
+        arm: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 }),
+        baseGeo: new THREE.CylinderGeometry(0.24, 0.28, 0.12, 8),
+        postGeo: new THREE.CylinderGeometry(0.06, 0.07, 1.9, 6),
+        armGeo: new THREE.BoxGeometry(0.65, 0.08, 0.08),
+        signGeo: new THREE.PlaneGeometry(0.52, 0.96)
+      };
+    }
+    const grp = new THREE.Group();
+    grp.userData.isHeightStanchion = true;
+    const base = new THREE.Mesh(_stanchionMats.baseGeo, _stanchionMats.base);
+    base.position.y = 0.06;
+    const post = new THREE.Mesh(_stanchionMats.postGeo, _stanchionMats.pole);
+    post.position.y = 0.95;
+    const barY = Math.max(0.75, Math.min(1.75, (minCm / 100)));
+    const arm = new THREE.Mesh(_stanchionMats.armGeo, _stanchionMats.arm);
+    arm.position.set(0.32, barY, 0);
+    const sign = new THREE.Mesh(_stanchionMats.signGeo, new THREE.MeshBasicMaterial({ map: getHeightSignTexture(minCm), side: THREE.DoubleSide }));
     sign.position.set(0, 1.38, 0.09);
     grp.add(base, post, arm, sign);
     return grp;
@@ -1391,28 +1407,6 @@
     document.getElementById('ins-title').textContent = `${def.name} ${it.level > 1 ? `(Lv.${it.level})` : ''}`;
     const stats = [];
     if (def.type === 'ride') {
-      if (state.canEditCurrentPark) {
-        const hMinus = document.createElement('button');
-        hMinus.className = 'act-btn';
-        hMinus.textContent = '📏 -5cm';
-        hMinus.onclick = () => {
-          it.minHeightCm = Math.max(0, getRideMinHeightCm(it, def) - 5);
-          updateRideHeightStanchion(it);
-          saveLocal();
-          openInspector(it.uid);
-        };
-        const hPlus = document.createElement('button');
-        hPlus.className = 'act-btn';
-        hPlus.textContent = '📏 +5cm';
-        hPlus.onclick = () => {
-          it.minHeightCm = Math.min(180, getRideMinHeightCm(it, def) + 5);
-          updateRideHeightStanchion(it);
-          saveLocal();
-          openInspector(it.uid);
-        };
-        actions.appendChild(hMinus);
-        actions.appendChild(hPlus);
-      }
       const badge = status === 'maintenance' ? '🔧 UNDER MAINTENANCE' : (status === 'open' ? '🟢 OPEN' : '🔴 CLOSED');
       stats.push(`Status: ${badge}`);
       stats.push(`Queue: ${qInfo ? qInfo.queue.length : 0}/${qInfo ? qInfo.maxQueue : 0}`);
@@ -1439,6 +1433,28 @@
 
     // RIDE button visible to BOTH owners (FREE!) and visiting friends (pays owner!)
     if (def.type === 'ride') {
+      if (state.canEditCurrentPark) {
+        const hMinus = document.createElement('button');
+        hMinus.className = 'mini-btn';
+        hMinus.textContent = '📏 -5cm';
+        hMinus.onclick = () => {
+          it.minHeightCm = Math.max(0, getRideMinHeightCm(it, def) - 5);
+          updateRideHeightStanchion(it);
+          saveLocal();
+          openInspector(it.uid);
+        };
+        const hPlus = document.createElement('button');
+        hPlus.className = 'mini-btn';
+        hPlus.textContent = '📏 +5cm';
+        hPlus.onclick = () => {
+          it.minHeightCm = Math.min(180, getRideMinHeightCm(it, def) + 5);
+          updateRideHeightStanchion(it);
+          saveLocal();
+          openInspector(it.uid);
+        };
+        actions.appendChild(hMinus);
+        actions.appendChild(hPlus);
+      }
       const isVisitingOther = Boolean(state.visitingOwnerId && state.visitingOwnerId !== state.playerId);
       const price = Number(it.priceOverride ?? def.ticketPrice ?? 10);
       const rBtn = document.createElement('button');
@@ -2131,18 +2147,21 @@
   }
 
   // Smooth obstacle avoidance around placed buildings (never walk through rides/walls)
+  let _avoidFrameTick = 0;
   function applyObstacleAndCrowdAvoidance(v, mx, mz, dt) {
     let ax = mx;
     let az = mz;
 
-    // 1. Building footprint repulsion
+    // 1. Building footprint repulsion with cheap axis-aligned rejection before hypot()
     for (const it of state.items) {
       const d = Cat.getItem(it.id);
       if (!d || d.type === 'path' || d.type === 'entrance' || d.type === 'bench' || d.type === 'trash') continue;
       if (it.uid === v.targetItemUid) continue;
       const radius = Math.max(d.size[0], d.size[1]) * 0.48 + 0.55;
       const dx = v.x - it.x;
+      if (dx > radius || dx < -radius) continue;
       const dz = v.z - it.z;
+      if (dz > radius || dz < -radius) continue;
       const dist = Math.hypot(dx, dz);
       if (dist < radius && dist > 0.01) {
         const push = (radius - dist) * 2.8 * dt;
@@ -2151,15 +2170,18 @@
       }
     }
 
-    // 2. Crowd separation so visitors never overlap/walk on top of each other
-    if (v.state !== 'queuing') {
+    // 2. Staggered crowd separation (cuts O(N^2) math in half on Galaxy Tab A8)
+    _avoidFrameTick = (_avoidFrameTick + 1) & 1023;
+    if (v.state !== 'queuing' && ((v.id + _avoidFrameTick) & 1) === 0) {
       for (const other of visitors) {
         if (other === v || other.state === 'riding' || other.state === 'sitting') continue;
         const dx = v.x - other.x;
+        if (dx > 0.95 || dx < -0.95) continue;
         const dz = v.z - other.z;
+        if (dz > 0.95 || dz < -0.95) continue;
         const dist = Math.hypot(dx, dz);
         if (dist < 0.95 && dist > 0.01) {
-          const push = (0.95 - dist) * 1.9 * dt;
+          const push = (0.95 - dist) * 2.6 * dt;
           ax += (dx / dist) * push;
           az += (dz / dist) * push;
         }
@@ -2854,7 +2876,11 @@
         chooseNextVisitorGoal(v);
       }
 
-      Mod.updateEmojiSprite(v.emojiSprite, pickReactionEmoji(v.happiness, v.nausea));
+      const _nextEmoji = pickReactionEmoji(v.happiness, v.nausea);
+      if (v._lastEmoji !== _nextEmoji) {
+        v._lastEmoji = _nextEmoji;
+        Mod.updateEmojiSprite(v.emojiSprite, _nextEmoji);
+      }
     }
 
     // Rating already computed dynamically by computeParkRatingAndDemand() above
@@ -6167,18 +6193,27 @@
     const camps = Array.isArray(state.marketingCampaigns) ? state.marketingCampaigns.filter(c => (c.remainingDays || 0) > 0) : [];
     const zoneColors = { entrance: '#059669', roadside: '#0284c7', highway: '#7c3aed', digital: '#db2777', broadcast: '#d97706', event: '#dc2626', fence: '#0ea5e9' };
     cityBillboards.forEach(bb => {
-      const oldMap = bb.screenMat.map;
       const slotDeal = slotMap[bb.id];
+      let title = '', sub = '', active = false, color = '';
       if (slotDeal && slotDeal.status === 'active') {
-        const title = slotDeal.role === 'sponsor' ? slotDeal.companyName : (state.parkName || 'Grand Vista Park');
-        const sub = slotDeal.tagline || (slotDeal.role === 'sponsor' ? 'OFFICIAL PARK SPONSOR' : 'OPEN NOW • VISIT TODAY!');
-        bb.screenMat.map = createBillboardTexture(title, sub, true, slotDeal.color || zoneColors[bb.zone] || '#0284c7');
+        active = true;
+        title = slotDeal.role === 'sponsor' ? slotDeal.companyName : (state.parkName || 'Grand Vista Park');
+        sub = slotDeal.tagline || (slotDeal.role === 'sponsor' ? 'OFFICIAL PARK SPONSOR' : 'OPEN NOW • VISIT TODAY!');
+        color = slotDeal.color || zoneColors[bb.zone] || '#0284c7';
       } else {
         const matched = camps.find(c => c.zone === bb.zone) || camps.find(c => c.zone === 'broadcast' || c.zone === 'event') || null;
-        bb.screenMat.map = matched
-          ? createBillboardTexture(state.parkName || 'Grand Vista Park', matched.label.toUpperCase(), true, zoneColors[matched.zone] || '#0284c7')
-          : createBillboardTexture('', '', false);
+        if (matched) {
+          active = true;
+          title = state.parkName || 'Grand Vista Park';
+          sub = matched.label.toUpperCase();
+          color = zoneColors[matched.zone] || '#0284c7';
+        }
       }
+      const texKey = `${active ? 1 : 0}|${title}|${sub}|${color}`;
+      if (bb._lastTexKey === texKey) return; // Skip redundant GPU texture upload!
+      bb._lastTexKey = texKey;
+      const oldMap = bb.screenMat.map;
+      bb.screenMat.map = createBillboardTexture(title, sub, active, color);
       bb.screenMat.needsUpdate = true;
       if (oldMap && oldMap.dispose) oldMap.dispose();
     });
