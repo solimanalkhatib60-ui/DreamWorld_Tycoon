@@ -4292,7 +4292,7 @@
   document.getElementById('btn-reset-park').onclick = () => {
     state.items = [];
     state.employees = [];
-    state.money = Cat.STARTING_MONEY;
+    state.money = 10000;
     state.isOpen = false;
     state.parkStatus = 'closed';
     state.day = 1;
@@ -5361,7 +5361,7 @@
     state.parkName = (name || 'Grand Vista Park').slice(0, 36);
     state.mapTheme = mapTheme || 'sunny';
     // Always enforce exact $10,000 starting budget for every new park
-    state.money = Cat.STARTING_MONEY;
+    state.money = 10000;
     state.isOpen = true;
     state.parkStatus = 'open';
     state.entranceFee = 12;
@@ -5385,13 +5385,36 @@
     state.achievements = [];
     state.aiCompetitors = createDefaultAICompetitors();
     state.lastWeeklyRewardDay = 0;
-    seedStarterPark();
-    visitors.forEach(v => { if (v.mesh) scene.remove(v.mesh); });
+    state.isOpen = false;
+    state.parkStatus = 'closed';
+    state.rating = 0;
+    state.ratingScore = 10;
+    state.lastMilestone = 0;
+    state.money = 10000;
+    state.items = [];
+    // Clear any leftover ride session, queues, and visitor meshes cleanly
+    playerRideSession = null;
+    playerState.ridingId = null;
+    playerState.x = 0;
+    playerState.z = 12;
+    playerMesh.position.set(0, 0, 12);
+    if (playerMesh.parent !== scene) scene.add(playerMesh);
+    if (typeof rideQueues !== 'undefined' && rideQueues.clear) rideQueues.clear();
+    if (typeof visitorGroup !== 'undefined') {
+      while (visitorGroup.children.length > 0) visitorGroup.remove(visitorGroup.children[0]);
+    }
+    visitors.forEach(v => { if (v.mesh && v.mesh.parent) v.mesh.parent.remove(v.mesh); });
     visitors.length = 0;
     rebuildPlotGeometry(state.parkHalf);
     rebuildAllItems();
     ensureOwnedParkGate();
+    if (typeof staffGroup !== 'undefined') {
+      while (staffGroup.children.length > 0) staffGroup.remove(staffGroup.children[0]);
+    }
+    if (typeof staffMeshes !== 'undefined' && staffMeshes.clear) staffMeshes.clear();
+    state.employees = [];
     rebuildStaff();
+    if (typeof updateCityBillboards === 'function') updateCityBillboards();
     applyMapTheme(state.mapTheme);
     updateWorldSigns();
     saveLocal();
