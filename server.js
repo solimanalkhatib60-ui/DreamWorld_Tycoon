@@ -73,7 +73,7 @@ const persistentRooms = new Map(); // roomCode -> durable room membership
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    buildVersion: '20261221r24',
+    buildVersion: '20261221r29',
     rooms: rooms.size,
     players: players.size,
     persistentStorage: IS_PERSISTENT_STORAGE,
@@ -200,7 +200,9 @@ function sanitizeParkData(data) {
     dayTick: Number.isFinite(Number(data.dayTick)) ? Math.max(0, Math.round(Number(data.dayTick))) : 0,
     rating,
     ratingScore,
-    visitorCount: Number.isFinite(Number(data.visitorCount)) ? Math.max(0, Math.floor(Number(data.visitorCount))) : 0,
+    visitorCount: Number.isFinite(Number(data.visitorCount)) ? Math.max(0, Math.min(500, Math.floor(Number(data.visitorCount)))) : 0,
+    totalVisitors: Number.isFinite(Number(data.totalVisitors)) ? Math.max(0, Math.min(1000000, Math.floor(Number(data.totalVisitors)))) : 0,
+    dailyIncomeTotal: Number.isFinite(Number(data.dailyIncomeTotal)) ? Math.max(0, Math.min(10000000, Math.round(Number(data.dailyIncomeTotal)))) : 0,
     maxCapacity: Number.isFinite(Number(data.maxCapacity)) ? Math.max(1, Math.floor(Number(data.maxCapacity))) : 50,
     isParkFull: Boolean(data.isParkFull),
     simPaused: Boolean(data.simPaused),
@@ -289,7 +291,7 @@ function ensureRoomPlotSlot(room, playerId) {
   return slot;
 }
 function plotOffsetForSlot(slot) {
-  const spacing = 220;
+  const spacing = 260; // Room for max 144m x 144m parks + outer billboards + wide connecting avenues
   const columns = 5;
   return { x: (slot % columns) * spacing, z: Math.floor(slot / columns) * spacing };
 }
@@ -298,6 +300,77 @@ function getPlayerPlotOffset(player, room) {
   if (!player || !room) return { x: 0, z: 0 };
   const slot = ensureRoomPlotSlot(room, player.playerId);
   return plotOffsetForSlot(slot);
+}
+
+const LEADERBOARD_CATEGORIES = ['visitors', 'totalVisitors', 'dailyIncome', 'money', 'popularity', 'rides', 'rating', 'adRevenue'];
+function computePlayerMetrics(pid, room) {
+  const p = players.get(pid);
+  const saved = persistentParks[pid];
+  const d = (p && p.parkData) || saved || {};
+  const items = Array.isArray(d.items) ? d.items : [];
+  const rideItems = items.filter(i => i && typeof i.id === 'string' && !/^(path_|road_|tree_|flower_|bench_|lamp_|fence_|fountain_|statue_|park_entrance)/.test(i.id));
+  const ridesCount = items.filter(i => i && typeof i.type === 'string' ? i.type === 'ride' : (typeof i.minHeightCm === 'number' || Number(i.totalGuests) > 0 || /coaster|wheel|carousel|drop|swing|train|playground|bumper|pirate|raft|boat|tower|spinner|slide/i.test(String(i.id || '')))).length;
+  const totalGuestsFromItems = items.reduce((s, i) => s + (Number.isFinite(Number(i && i.totalGuests)) ? Math.max(0, Math.floor(Number(i.totalGuests))) : 0), 0);
+  const totalRevenueFromItems = items.reduce((s, i) => s + (Number.isFinite(Number(i && i.revenue)) ? Math.max(0, Math.round(Number(i.revenue))) : 0), 0);
+  const parkValue = Math.round(
+    (Number.isFinite(Number(d.money)) ? Math.max(0, Number(d.money)) : 0) +
+    items.length * 450 +
+    ((Number(d.expansionLevel) || 0) * 12000) +
+    totalRevenueFromItems * 0.5
+  );
+  const adContracts = (d.adSlotContracts && typeof d.adSlotContracts === 'object') ? Object.values(d.adSlotContracts) : [];
+  const adRevenue = adContracts.reduce((s, c) => {
+    if (!c || c.role !== 'sponsor' || (c.status !== 'active' && c.status !== 'paid')) return s;
+    const val = Number(c.finalPrice);
+    return s + (Number.isFinite(val) ? Math.max(0, Math.round(val)) : 0);
+  }, 0);
+  const currentVisitors = Math.max(
+    Number.isFinite(Number(d.visitorCount)) ? Math.max(0, Math.min(500, Math.floor(Number(d.visitorCount)))) : 0,
+    (room && room.visitorSnapshots && Array.isArray(room.visitorSnapshots[pid])) ? room.visitorSnapshots[pid].length : 0
+  );
+  const totalVisitors = Math.max(Number(d.totalVisitors) || 0, totalGuestsFromItems, currentVisitors);
+  const dailyIncome = Math.max(Number(d.dailyIncomeTotal) || 0, 0);
+  const money = Number.isFinite(Number(d.money)) ? Math.max(0, Math.round(Number(d.money))) : 0;
+  const rating = Number.isFinite(Number(d.rating)) ? Math.min(5, Math.max(0, Math.round(Number(d.rating) * 10) / 10)) : 0;
+  const popularity = Number.isFinite(Number(d.ratingScore)) ? Math.max(0, Math.round(Number(d.ratingScore))) : 0;
+  return {
+    playerId: pid,
+    name: p ? p.name : (saved && saved.playerName) || 'Friend',
+    shirtColor: p ? p.shirtColor : '#2563eb',
+    parkName: (d && d.parkName) || 'Friend Park',
+    online: Boolean(p),
+    parkHalf: Number(d.parkHalf) || 20,
+    expansionLevel: Number(d.expansionLevel) || 0,
+    itemsCount: items.length,
+    visitors: currentVisitors,
+    totalVisitors,
+    dailyIncome,
+    money,
+    revenue: totalRevenueFromItems,
+    rides: ridesCount || rideItems.length,
+    popularity,
+    rating,
+    adRevenue,
+    parkValue
+  };
+}
+
+function computeRoomLeaderboard(room) {
+  if (!room) return { entries: [], rankings: {} };
+  const seen = new Set();
+  const entries = [];
+  for (const pid of room.members) {
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    entries.push(computePlayerMetrics(pid, room));
+  }
+  const rankings = {};
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    rankings[cat] = [...entries]
+      .sort((a, b) => (Number(b[cat]) || 0) - (Number(a[cat]) || 0) || b.popularity - a.popularity)
+      .map((e, idx) => ({ playerId: e.playerId, rank: idx + 1, value: Number(e[cat]) || 0 }));
+  }
+  return { entries, rankings, updatedAt: Date.now() };
 }
 
 function getRoomSummary(room) {
@@ -330,6 +403,7 @@ function getRoomSummary(room) {
       } : { x: plotOffset.x, y: 0, z: plotOffset.z + 18, rotY: Math.PI, speed: 0, ridingId: null, driving: false },
       worldPosition: true,
       parkData: p ? p.parkData : (saved || null),
+      visitors: (room.visitorSnapshots && Array.isArray(room.visitorSnapshots[pid])) ? room.visitorSnapshots[pid] : [],
       canEditMap: Array.from((p && p.editPermissions) || getPlayerPermissions(pid))
     });
   }
@@ -653,7 +727,10 @@ io.on('connection', (socket) => {
         parkData: clean
       });
       const room = rooms.get(p.roomCode);
-      if (room) io.to(p.roomCode).emit('room:updated', { room: getRoomSummary(room) });
+      if (room) {
+        io.to(p.roomCode).emit('room:updated', { room: getRoomSummary(room) });
+        io.to(p.roomCode).emit('leaderboard:updated', computeRoomLeaderboard(room));
+      }
     }
   });
 
@@ -860,6 +937,48 @@ io.on('connection', (socket) => {
       message: text,
       ts: Date.now()
     });
+  });
+
+  // Compact live visitor sync across the shared multiplayer world (throttled ~1.5s from client)
+  socket.on('visitors:sync', (payload) => {
+    const p = players.get(currentPlayerId);
+    if (!p || !p.roomCode || !payload || !Array.isArray(payload.visitors)) return;
+    const room = rooms.get(p.roomCode);
+    if (!room) return;
+    if (!room.visitorSnapshots) room.visitorSnapshots = {};
+    const clean = [];
+    for (let i = 0; i < Math.min(20, payload.visitors.length); i++) {
+      const v = payload.visitors[i];
+      if (!Array.isArray(v) || v.length < 4) continue;
+      const x = Math.round((Number(v[0]) || 0) * 10) / 10;
+      const z = Math.round((Number(v[1]) || 0) * 10) / 10;
+      const ry = Math.round((Number(v[2]) || 0) * 100) / 100;
+      const col = typeof v[3] === 'string' ? v[3].slice(0, 10) : '#38bdf8';
+      const st = typeof v[4] === 'string' ? v[4].slice(0, 16) : 'walk';
+      clean.push([x, z, ry, col, st]);
+    }
+    room.visitorSnapshots[p.playerId] = clean;
+    if (p.parkData) p.parkData.visitorCount = Number.isFinite(Number(payload.totalCount)) ? Math.max(0, Math.min(500, Math.floor(Number(payload.totalCount)))) : clean.length;
+    const plotOffset = getPlayerPlotOffset(p, room);
+    socket.to(p.roomCode).emit('visitors:updated', {
+      ownerId: p.playerId,
+      plotX: plotOffset.x,
+      plotZ: plotOffset.z,
+      totalCount: p.parkData ? p.parkData.visitorCount : clean.length,
+      visitors: clean
+    });
+    io.to(p.roomCode).emit('leaderboard:updated', computeRoomLeaderboard(room));
+  });
+
+  // Authoritative live leaderboard fetch
+  socket.on('leaderboard:get', (cb) => {
+    const p = players.get(currentPlayerId);
+    const room = p && p.roomCode ? rooms.get(p.roomCode) : null;
+    if (!room) {
+      if (typeof cb === 'function') cb({ ok: false, error: 'Join a multiplayer room first.' });
+      return;
+    }
+    if (typeof cb === 'function') cb({ ok: true, leaderboard: computeRoomLeaderboard(room) });
   });
 
   // Competitive advertising bidding relay between players in the same room
